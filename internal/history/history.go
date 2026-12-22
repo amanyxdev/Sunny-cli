@@ -1,4 +1,4 @@
-// Package history stores metadata for accepted downloads.
+// Package history stores metadata for accepted transfers.
 package history
 
 import (
@@ -27,12 +27,21 @@ const (
 	Cancelled Status = "cancelled"
 )
 
+type Direction string
+
+const (
+	Sent     Direction = "sent"
+	Received Direction = "received"
+)
+
 type Item struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
 
 type Entry struct {
+	Direction    Direction `json:"direction"`
+	SaveFolder   string    `json:"save_folder,omitempty"`
 	ID           string    `json:"id"`
 	Timestamp    time.Time `json:"timestamp"`
 	DeviceType   string    `json:"device_type"`
@@ -43,6 +52,7 @@ type Entry struct {
 	Duration     float64   `json:"duration_seconds"`
 	AverageSpeed float64   `json:"average_speed_bytes_per_second"`
 	Status       Status    `json:"status"`
+	Error        string    `json:"error,omitempty"`
 }
 
 func NewEntry(r *http.Request, items []Item, total int64) Entry {
@@ -51,7 +61,7 @@ func NewEntry(r *http.Request, items []Item, total int64) Entry {
 	if err != nil {
 		ip = r.RemoteAddr
 	}
-	return Entry{ID: rand.Text(), Timestamp: time.Now(), DeviceType: device,
+	return Entry{Direction: Sent, ID: rand.Text(), Timestamp: time.Now(), DeviceType: device,
 		Browser: browser, IP: ip, Items: items, TotalSize: total, Status: Sending}
 }
 
@@ -123,6 +133,11 @@ func (s *Store) read() ([]Entry, error) {
 	if err = json.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("invalid history JSON: %w", err)
 	}
+	for i := range entries {
+		if entries[i].Direction == "" {
+			entries[i].Direction = Sent
+		}
+	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Timestamp.After(entries[j].Timestamp) })
 	if len(entries) > Limit {
 		entries = entries[:Limit]
@@ -131,6 +146,9 @@ func (s *Store) read() ([]Entry, error) {
 }
 
 func (s *Store) Save(entry Entry) error {
+	if entry.Direction == "" {
+		entry.Direction = Sent
+	}
 	return s.change(func(entries []Entry) []Entry {
 		for i := range entries {
 			if entries[i].ID == entry.ID {

@@ -15,13 +15,14 @@ import (
 var yellow = lipgloss.Color("#f9e2af")
 
 type historyState struct {
-	store   *history.Store
-	entries []history.Entry
-	cursor  int
-	detail  bool
-	scroll  int
-	confirm bool
-	message string
+	store     *history.Store
+	entries   []history.Entry
+	cursor    int
+	detail    bool
+	scroll    int
+	confirm   bool
+	message   string
+	direction history.Direction
 }
 
 func (h *historyState) refresh() {
@@ -34,8 +35,13 @@ func (h *historyState) refresh() {
 		h.message = "Could not read history: " + err.Error()
 		return
 	}
-	h.entries = entries
-	h.cursor = max(0, min(h.cursor, len(entries)-1))
+	h.entries = nil
+	for _, entry := range entries {
+		if h.direction == "" || entry.Direction == h.direction {
+			h.entries = append(h.entries, entry)
+		}
+	}
+	h.cursor = max(0, min(h.cursor, len(h.entries)-1))
 }
 
 func (h historyState) selected() (history.Entry, bool) {
@@ -94,8 +100,25 @@ func (m *Model) historyKey(key string) tea.Cmd {
 		}
 	case "esc":
 		m.historyTab = false
+	case "f":
+		switch h.direction {
+		case "":
+			h.direction = history.Sent
+		case history.Sent:
+			h.direction = history.Received
+		default:
+			h.direction = ""
+		}
+		h.detail = false
+		h.cursor = 0
+		h.message = ""
+		h.refresh()
+	case "o":
+		if ok && entry.Direction == history.Received {
+			return openFolder(entry.SaveFolder)
+		}
 	case "c":
-		if len(h.entries) > 0 && h.store != nil {
+		if h.store != nil && (len(h.entries) > 0 || h.direction != "") {
 			h.confirm = true
 		}
 	case "d":
@@ -109,7 +132,7 @@ func (m *Model) historyKey(key string) tea.Cmd {
 			}
 		}
 	case "r":
-		if !ok {
+		if !ok || entry.Direction == history.Received {
 			return nil
 		}
 		var paths []string
@@ -131,9 +154,7 @@ func (m *Model) historyKey(key string) tea.Cmd {
 			m.notice = fmt.Sprintf("Skipped %d missing or unavailable item(s).", skipped)
 		}
 		h.detail = false
-		m.historyTab = false
-		m.starting = true
-		return start(paths, h.store)
+		return m.launchSend(paths)
 	}
 	return nil
 }
@@ -207,6 +228,11 @@ func (m Model) historyRow(entry history.Entry, selected bool, now time.Time) []s
 	speed := fmt.Sprintf("%.2f MB/s", entry.AverageSpeed/1e6)
 	count := fmt.Sprintf("%d item(s)", len(entry.Items))
 	dot := statusDot(entry.Status)
+	arrow := "↑"
+	if entry.Direction == history.Received {
+		arrow = "↓"
+	}
+	dot = arrow + " " + dot
 	when := relativeTime(entry.Timestamp, now)
 	if width >= 76 {
 		return []string{style.Render(fmt.Sprintf("%s %s  %-10s %-15s  %-10s %10s  %11s  %s", cursor, dot, device, entry.IP, count, bytes(entry.TotalSize), speed, when))}
@@ -272,7 +298,19 @@ func (m Model) detailLines() []string {
 		"IP: "+entry.IP,
 		"Started: "+entry.Timestamp.Local().Format("02 Jan 2006, 15:04:05"),
 		fmt.Sprintf("Size: %s  ·  Duration: %.2fs  ·  Speed: %.2f MB/s", bytes(entry.TotalSize), entry.Duration, entry.AverageSpeed/1e6),
-		"ID: "+entry.ID, "", accent.Render("ITEMS"))
+		"ID: "+entry.ID)
+	direction := entry.Direction
+	if direction == "" {
+		direction = history.Sent
+	}
+	lines = append(lines, "Direction: "+string(direction))
+	if entry.Error != "" {
+		lines = append(lines, "Error: "+entry.Error)
+	}
+	if direction == history.Received {
+		lines = append(lines, "Save folder: "+entry.SaveFolder)
+	}
+	lines = append(lines, "", accent.Render("ITEMS"))
 	for _, item := range entry.Items {
 		lines = append(lines, "• "+item.Name, "  "+item.Path)
 	}
@@ -284,8 +322,12 @@ func (m Model) historyView() string {
 	h := m.history
 	panelHeight := m.historyHeight()
 	var body string
-	footer := " ↑↓/jk move  Enter details  r resend  d delete  c clear  tab/h browser"
-	status := fmt.Sprintf(" %d transfers  ·  last %d saved", len(h.entries), history.Limit)
+	footer := " ↑↓ move  Enter details  r resend  o folder  f filter  d del  c clear  h back"
+	filter := string(h.direction)
+	if filter == "" {
+		filter = "all"
+	}
+	status := fmt.Sprintf(" %d transfers · %s · last %d saved", len(h.entries), filter, history.Limit)
 	switch {
 	case h.confirm:
 		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center,
@@ -295,10 +337,12 @@ func (m Model) historyView() string {
 		lines := m.detailLines()
 		start := min(h.scroll, max(0, len(lines)-panelHeight))
 		body = strings.Join(lines[start:min(len(lines), start+panelHeight)], "\n")
-		footer = " ↑↓/jk scroll  Enter/Esc back  r resend  d delete  tab/h browser"
+		footer = " ↑↓ scroll  Enter/Esc back  r resend  o folder  f filter  d del  h browser"
+	case len(h.entries) == 0 && h.direction != "":
+		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center, accent.Render("No "+string(h.direction)+" transfers")+"\n\n"+dim.Render("f change direction filter"))
 	case len(h.entries) == 0:
 		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center,
-			accent.Render("No transfers yet")+"\n\n"+dim.Render("Send something from Browser to see it here."))
+			accent.Render("No transfers yet")+"\n\n"+dim.Render("Send or receive files to see them here."))
 	default:
 		body = strings.Join(m.historyLines(), "\n")
 	}

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Sunny · Upload</title>
+<style>
+:root { color-scheme:dark; --bg:#09090b; --card:#111113; --line:#27272a; --text:#fafafa; --muted:#a1a1aa; --green:#86efac; --red:#fca5a5; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+main { max-width:480px; margin:auto; padding:28px 20px 48px; }
+header { display:flex; align-items:center; gap:10px; padding-bottom:22px; border-bottom:1px solid var(--line); }
+.mark { display:grid; place-items:center; width:34px; height:34px; background:var(--text); color:var(--bg); border-radius:9px; font-size:23px; font-weight:700; }
+.brand { font-size:18px; font-weight:650; letter-spacing:-.04em; }
+.connection { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+h1 { font-size:30px; line-height:1.15; letter-spacing:-.045em; margin:30px 0 8px; font-weight:650; }
+p { margin:0; color:var(--muted); }
+.choose { display:flex; flex-direction:column; align-items:center; gap:7px; padding:24px 14px; margin-top:24px; background:var(--card); border:1px dashed #52525b; border-radius:12px; position:relative; cursor:pointer; font-weight:600; }
+.choose span { display:grid; place-items:center; font-size:24px; width:42px; height:42px; border-radius:10px; border:1px solid var(--line); background:var(--bg); margin-bottom:3px; }
+.choose small { font-size:13px; color:var(--muted); font-weight:400; }
+.choose input { position:absolute; opacity:0; inset:0; width:100%; height:100%; cursor:pointer; }
+.choose:focus-within,button:focus-visible { outline:2px solid white; outline-offset:3px; }
+.choose:has(input:disabled) { opacity:.55; }
+button { font:inherit; font-weight:650; min-height:48px; border:1px solid var(--text); border-radius:8px; padding:11px 16px; width:100%; background:var(--text); color:var(--bg); cursor:pointer; }
+button:disabled { background:var(--line); color:var(--muted); border-color:var(--line); cursor:default; }
+.summary { margin:26px 0 10px; display:flex; justify-content:space-between; gap:8px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.summary strong { color:var(--text); font-weight:600; }
+ul { list-style:none; margin:0 0 16px; padding:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--card); }
+li { padding:13px 14px; }
+li+li { border-top:1px solid var(--line); }
+.row { display:flex; justify-content:space-between; align-items:start; gap:12px; min-height:42px; }
+.file { font-weight:550; font-size:14px; overflow-wrap:anywhere; }
+.size { color:var(--muted); font-size:12px; }
+.state { flex:none; min-width:64px; text-align:right; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; padding-top:2px; }
+.success { color:var(--green); } .failed { color:var(--red); }
+.progress-slot { height:13px; padding-top:8px; }
+progress { display:block; height:5px; width:100%; appearance:none; border:0; border-radius:10px; background:var(--line); overflow:hidden; }
+progress::-webkit-progress-bar { background:var(--line); border-radius:10px; }
+progress::-webkit-progress-value { background:var(--text); border-radius:10px; }
+progress::-moz-progress-bar { background:var(--text); border-radius:10px; }
+.retry { display:block; margin-top:8px; width:auto; min-height:44px; background:transparent; color:var(--text); border:1px solid #52525b; font-size:13px; }
+#notice { margin-top:14px; min-height:24px; font-size:13px; overflow-wrap:anywhere; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><div class="mark" aria-hidden="true">↗</div><div><div class="brand">Sunny</div><div class="connection">Connected to {{.}}</div></div></header>
+  <h1>Send files</h1>
+  <p>Transfer photos, videos and documents to your computer.</p>
+  <label class="choose"><span aria-hidden="true">＋</span>Choose files<small>Tap to select one or more files</small><input id="picker" type="file" multiple aria-label="Choose files"></label>
+  <section id="queue" hidden aria-label="Upload queue">
+    <div class="summary"><strong id="count"></strong><span id="overallText"></span></div>
+    <ul id="files"></ul>
+    <button id="upload" disabled>Upload</button>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  const picker = document.getElementById('picker');
+  const queue = document.getElementById('queue');
+  const list = document.getElementById('files');
+  const upload = document.getElementById('upload');
+  const notice = document.getElementById('notice');
+  const count = document.getElementById('count');
+  const overall = document.getElementById('overallText');
+  const entries = [];
+  let busy = false, totalBytes = 0, saved = 0, activeXHR = null;
+  function size(n) {
+    if (n < 1024) return n + ' B';
+    const units = ['KB','MB','GB','TB'];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
+    return n.toFixed(1) + ' ' + units[i];
+  }
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className || '';
+    node.textContent = text || '';
+    return node;
+  }
+  function update() {
+    count.textContent = entries.length + ' files · ' + size(totalBytes);
+    overall.textContent = saved + ' saved';
+    const ready = entries.some(e => e.state === 'Ready');
+    upload.disabled = busy;
+    upload.textContent = busy ? 'Uploading…' : ready ? 'Upload' : 'Choose more files';
+    picker.disabled = busy;
+    entries.forEach(e => { e.retry.disabled = busy; });
+  }
+  function add(file) {
+    const row = element('li');
+    const top = element('div','row');
+    const info = element('div');
+    const label = element('div','file',file.name);
+    const state = element('span','state','Ready');
+    info.append(label,element('div','size',size(file.size)));
+    top.append(info,state);
+    const bar = element('progress');
+    bar.max = 1; bar.value = 0; bar.hidden = true; bar.setAttribute('aria-label','Progress for ' + file.name);
+    const retry = element('button','retry','Retry');
+    retry.type = 'button'; retry.hidden = true;
+    const entry = {file, state:'Ready', label, status:state, bar, retry};
+    retry.addEventListener('click',() => run([entry]));
+    const slot = element('div','progress-slot');
+    slot.append(bar);
+    row.append(top,slot,retry);
+    list.append(row);
+    entries.push(entry);
+    totalBytes += file.size;
+  }
+  picker.addEventListener('change',() => {
+    Array.from(picker.files).forEach(add);
+    picker.value = '';
+    queue.hidden = entries.length === 0;
+    notice.textContent = '';
+    update();
+  });
+  function send(e) {
+    return new Promise(resolve => {
+      e.state = 'Uploading'; e.bar.value = 0; e.bar.hidden = false;
+      e.status.className = 'state'; e.status.textContent = '0%'; e.retry.hidden = true;
+      const xhr = new XMLHttpRequest();
+      activeXHR = xhr;
+      const form = new FormData();
+      form.append('file', e.file, e.file.name);
+      let finished = false, lastPercent = -1;
+      function finish(ok, message) {
+        if (finished) return;
+        finished = true; activeXHR = null;
+        e.state = ok ? 'Done' : 'Failed';
+        e.bar.value = ok ? 1 : 0; e.bar.hidden = true;
+        e.status.className = 'state ' + (ok ? 'success' : 'failed');
+        e.status.textContent = ok ? '✓ Saved' : 'Failed';
+        e.status.title = ok ? 'Saved' : message;
+        e.retry.hidden = ok;
+        if (ok) {
+          saved++;
+          if (xhr.responseText) e.label.textContent = xhr.responseText;
+          e.file = null;
+        } else {
+          notice.textContent = message;
+        }
+        update(); resolve();
+      }
+      xhr.upload.onprogress = event => {
+        if (event.lengthComputable) {
+          const percent = Math.min(99,Math.floor(100*event.loaded/event.total));
+          if (percent === lastPercent) return;
+          lastPercent = percent;
+          e.bar.value = percent/100;
+          e.status.textContent = percent + '%';
+        }
+      };
+      xhr.onload = () => finish(xhr.status >= 200 && xhr.status < 300, xhr.responseText.trim() || 'Upload failed');
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => finish(false,'Connection lost. Retry when connected.');
+      try {
+        xhr.open('POST',location.pathname);
+        xhr.setRequestHeader('X-File-Size',String(e.file.size));
+        xhr.send(form);
+      } catch (_) { finish(false,'Could not connect. Try again.'); }
+    });
+  }
+  async function run(batch) {
+    if (busy) return;
+    busy = true; notice.textContent = ''; update();
+    for (const entry of batch) await send(entry);
+    busy = false; update();
+    if (!entries.some(e => e.state === 'Failed')) notice.textContent = '✓ Files saved. Choose more to send again.';
+  }
+  upload.addEventListener('click',() => {
+    const batch = entries.filter(e => e.state === 'Ready');
+    if (batch.length) run(batch); else if (!busy) picker.click();
+  });
+  window.addEventListener('offline',() => { if (activeXHR) activeXHR.abort(); notice.textContent = 'Connection lost. Reconnect and retry.'; });
+  window.addEventListener('online',() => { if (!busy) notice.textContent = 'Connection restored. You can retry failed files.'; });
+})();
+</script>
+</body>
+</html>

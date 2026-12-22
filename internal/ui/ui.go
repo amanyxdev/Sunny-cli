@@ -77,6 +77,7 @@ type Model struct {
 	history           historyState
 	historyTab        bool
 	notice            string
+	receive           *receiveState
 }
 
 func New() Model {
@@ -128,6 +129,9 @@ func (m *Model) load(path string) {
 		if err != nil {
 			continue
 		}
+		if m.receive != nil && m.receive.picking && !info.IsDir() {
+			continue
+		}
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			continue
 		}
@@ -176,12 +180,66 @@ func start(paths []string, store *history.Store) tea.Cmd {
 	}
 }
 
+func (m *Model) launchSend(paths []string) tea.Cmd {
+	m.starting = true
+	m.historyTab = false
+	return start(paths, m.history.store)
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
 		m.progress.Width = max(10, min(50, m.width-6))
+		return m, nil
+	case receiveEventMsg:
+		if m.receive == nil || m.receive.session != msg.session {
+			return m, nil
+		}
+		r := m.receive
+		if !msg.ok {
+			r.ended = true
+			for i := range r.files {
+				if r.files[i].State == server.Receiving {
+					r.files[i].State = server.Cancelled
+				}
+			}
+			r.confirm = false
+			r.message = "Receive session closed after inactivity or server shutdown."
+			return m, nil
+		}
+		found := false
+		for i := range r.files {
+			if r.files[i].ID == msg.event.ID {
+				r.files[i] = msg.event
+				found = true
+				break
+			}
+		}
+		if !found {
+			if msg.event.State == server.Receiving {
+				r.showQR = false
+			}
+			r.files = append(r.files, msg.event)
+			r.scroll = len(r.files) - 1
+		}
+		if msg.event.HistoryError != "" {
+			r.message = msg.event.HistoryError
+		} else if msg.event.Error != "" {
+			r.message = msg.event.Name + ": " + msg.event.Error
+		} else if msg.event.State == server.Done {
+			r.message = ""
+		}
+		return m, waitReceive(msg.session)
+	case folderOpenedMsg:
+		if msg.err != nil {
+			if m.receive != nil {
+				m.receive.message = "Could not open folder: " + msg.err.Error()
+			} else {
+				m.history.message = "Could not open folder: " + msg.err.Error()
+			}
+		}
 		return m, nil
 	case measuredMsg:
 		if current, ok := m.selected[msg.path]; ok && current.revision == msg.revision {
@@ -197,6 +255,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.transfer, m.code = msg.transfer, msg.code
 		return m, m.progress.SetPercent(0)
 	case tickMsg:
+		if m.receive != nil {
+			m.receive.refreshPairing()
+		}
 		if m.transfer != nil {
 			snapshot := m.transfer.Snapshot()
 			if snapshot.State == server.Sending && snapshot.Total > 0 {
@@ -213,12 +274,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 	case tea.KeyMsg:
+		if m.receive != nil {
+			if msg.String() == "ctrl+c" || (msg.String() == "q" && (!m.receive.picking || m.files.FilterState() != list.Filtering)) {
+				m.leaveReceive()
+				return m, tea.Quit
+			}
+			if m.receive.picking && (m.files.FilterState() == list.Filtering || msg.String() == "/" || msg.String() == "up" || msg.String() == "down" || msg.String() == "j" || msg.String() == "k" || msg.String() == "left" || msg.String() == "right") {
+				var cmd tea.Cmd
+				m.files, cmd = m.files.Update(msg)
+				return m, cmd
+			}
+			cmd := m.receiveKey(msg.String())
+			return m, cmd
+		}
 		if msg.String() == "ctrl+c" || (msg.String() == "q" && m.files.FilterState() != list.Filtering && !m.starting) {
 			if m.transfer != nil {
 				m.transfer.Close()
 			}
 			return m, tea.Quit
 		}
+
 		if m.starting {
 			return m, nil
 		}
@@ -250,6 +325,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.files.FilterState() != list.Filtering {
 			switch msg.String() {
+			case "r":
+				m.beginReceive()
+				return m, nil
 			case "tab", "h":
 				m.historyTab = true
 				m.history.message = ""
@@ -276,16 +354,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "s":
 				paths := m.selectedPaths()
 				if len(paths) > 0 {
-					m.starting = true
 					m.err = ""
 					m.notice = ""
-					return m, start(paths, m.history.store)
+					cmd := m.launchSend(paths)
+					return m, cmd
 				}
 				m.err = "Select a file or folder first."
 				return m, nil
 			}
 		}
 	case tea.MouseMsg:
+		if m.receive != nil {
+			switch msg.Button {
+			case tea.MouseButtonWheelUp:
+				if m.receive.picking {
+					m.files.CursorUp()
+				} else {
+					m.receiveKey("up")
+				}
+			case tea.MouseButtonWheelDown:
+				if m.receive.picking {
+					m.files.CursorDown()
+				} else {
+					m.receiveKey("down")
+				}
+			}
+			return m, nil
+		}
 		if m.transfer != nil || m.result != nil || m.starting {
 			return m, nil
 		}
@@ -316,7 +411,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.transfer != nil || m.result != nil || m.starting || m.historyTab {
+	if m.transfer != nil || m.result != nil || m.starting || m.historyTab || (m.receive != nil && !m.receive.picking) {
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -347,7 +442,9 @@ func (m Model) View() string {
 		return "Resize the terminal to use Sunny.\nq quit"
 	}
 	var content string
-	if m.starting {
+	if m.receive != nil {
+		content = m.receiveView()
+	} else if m.starting {
 		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.spinner.View()+" Preparing transfer...")
 	} else if m.transfer != nil || m.result != nil {
 		content = m.transferView()
@@ -379,12 +476,12 @@ func (m Model) browserView() string {
 		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
 	}
 	if m.help {
-		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nq            Quit"
+		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\nq            Quit"
 	}
 	right := panel.Width(rightWidth - 2).Render(lipgloss.NewStyle().Width(rightWidth - 4).MaxHeight(panelHeight).Render(preview))
 	head := m.tabs()
 	path := lipgloss.NewStyle().MaxWidth(m.width - 4).Render("  " + dim.Render(m.path))
-	hint := dim.Render(" ↑↓ move  space mark  a/A all/clear  / filter  tab/h history  ? help") + "  " + accent.Render("s SEND")
+	hint := " " + accent.Render("s SEND  r RECEIVE") + "  " + dim.Render("↑↓ move  space mark  a/A all/clear  / filter  h history  ? help")
 	status := accent.Render(" "+m.selectionStatus()) + dim.Render(fmt.Sprintf(" · page %d/%d", m.files.Paginator.Page+1, m.files.Paginator.TotalPages))
 	if m.files.FilterState() == list.FilterApplied {
 		status += dim.Render(" · filter: " + m.files.FilterValue())
