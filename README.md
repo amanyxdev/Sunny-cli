@@ -25,6 +25,31 @@ Sunny is a lightweight terminal application written in Go. Browse your files, se
 - Linux or macOS and a Unicode-capable terminal (at least 50 × 15).
 - A computer and phone connected to the same local network.
 
+### Quick install (Linux and macOS)
+
+With Go 1.24 or later and curl installed, run the following command from any directory.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/amanyxdev/Sunny-cli/main/install.sh | sh
+```
+
+The installer downloads the current source, builds Sunny, and installs it to `~/.local/bin/sunny` without requiring sudo. Run `sunny` to launch the application.
+
+If your shell cannot find Sunny, add the installation directory to your PATH.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+sunny
+```
+
+Add the `export` line to your shell's startup file (such as `~/.zshrc` or `~/.bashrc`) to make the change permanent. To update Sunny, run the same installation command again.
+
+To install into a different directory, set `SUNNY_INSTALL_DIR`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/amanyxdev/Sunny-cli/main/install.sh | SUNNY_INSTALL_DIR="$HOME/bin" sh
+```
+
 ### Build from source
 
 Open the project directory and run:
