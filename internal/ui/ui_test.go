@@ -1,0 +1,94 @@
+package ui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"sunny/internal/history"
+	"sunny/internal/server"
+)
+
+func key(m Model, message tea.KeyMsg) Model {
+	updated, _ := m.Update(message)
+	return updated.(Model)
+}
+func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+
+func TestSelectionAndReturnFlow(t *testing.T) {
+	folder := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("123"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New()
+	m.load(folder)
+	m = key(m, tea.KeyMsg{Type: tea.KeySpace})
+	if len(m.selected) != 1 || m.files.Index() != 1 || !strings.Contains(m.View(), "1 selected · 3 B") {
+		t.Fatal("space did not mark and advance")
+	}
+	m = key(m, runes("a"))
+	if len(m.selected) != 2 || !strings.Contains(m.View(), "2 selected · 6 B") {
+		t.Fatal("select all did not update the total")
+	}
+	m.result = &server.Snapshot{State: server.Done}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.selected) != 0 || m.result != nil {
+		t.Fatal("return did not clear selection")
+	}
+	m = key(m, runes("a"))
+	m.result = &server.Snapshot{State: server.Cancelled}
+	m = key(m, tea.KeyMsg{Type: tea.KeySpace})
+	m = key(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.selected) != 2 || m.result != nil {
+		t.Fatal("keep selection was not honored")
+	}
+	m = key(m, runes("A"))
+	if len(m.selected) != 0 {
+		t.Fatal("clear selection failed")
+	}
+}
+
+func TestHistoryNavigation(t *testing.T) {
+	store := history.Open(filepath.Join(t.TempDir(), "history.json"))
+	entry := history.Entry{ID: "one", Timestamp: time.Now(), DeviceType: "Android", Browser: "Chrome", IP: "192.168.1.10", Items: []history.Item{{Name: "missing", Path: filepath.Join(t.TempDir(), "missing")}}, Status: history.Done, TotalSize: 4096}
+	if err := store.Save(entry); err != nil {
+		t.Fatal(err)
+	}
+	m := New()
+	m.history.store = store
+	m = key(m, runes("h"))
+	if !m.historyTab || !strings.Contains(m.View(), "Android") || !strings.Contains(m.View(), "Today") {
+		t.Fatal("history row not rendered")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.history.detail || !strings.Contains(m.View(), "Chrome") {
+		t.Fatal("details did not open")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEsc})
+	m = key(m, runes("r"))
+	if m.starting || !strings.Contains(m.history.message, "no longer available") {
+		t.Fatal("missing resend not handled")
+	}
+	m = key(m, runes("c"))
+	if !m.history.confirm {
+		t.Fatal("clear confirmation missing")
+	}
+	m = key(m, runes("n"))
+	if m.history.confirm || len(m.history.entries) != 1 {
+		t.Fatal("cancelled clear changed history")
+	}
+	m = key(m, runes("c"))
+	m = key(m, runes("y"))
+	if len(m.history.entries) != 0 || !strings.Contains(m.View(), "No transfers yet") {
+		t.Fatal("history was not cleared")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyTab})
+	if m.historyTab {
+		t.Fatal("tab did not return to browser")
+	}
+}

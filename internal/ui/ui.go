@@ -1,0 +1,452 @@
+// Package ui contains the Bubble Tea application and terminal views.
+package ui
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/progress"
+	"github.com/charmbracelet/bubbles/spinner"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"sunny/internal/history"
+	"sunny/internal/netutil"
+	"sunny/internal/qr"
+	"sunny/internal/server"
+)
+
+var (
+	base    = lipgloss.Color("#1e1e2e")
+	text    = lipgloss.Color("#cdd6f4")
+	muted   = lipgloss.Color("#a6adc8")
+	surface = lipgloss.Color("#45475a")
+	mauve   = lipgloss.Color("#cba6f7")
+	blue    = lipgloss.Color("#89b4fa")
+	green   = lipgloss.Color("#a6e3a1")
+	red     = lipgloss.Color("#f38ba8")
+	accent  = lipgloss.NewStyle().Foreground(mauve).Bold(true)
+	dim     = lipgloss.NewStyle().Foreground(muted)
+)
+
+type item struct {
+	path   string
+	info   os.FileInfo
+	marked bool
+}
+
+func (i item) Title() string {
+	prefix := "  "
+	if i.marked {
+		prefix = "✓ "
+	}
+	if i.info.IsDir() {
+		return prefix + "▸ " + i.info.Name() + "/"
+	}
+	return prefix + i.info.Name()
+}
+func (i item) Description() string { return "" }
+func (i item) FilterValue() string { return i.info.Name() }
+
+type tickMsg time.Time
+type startedMsg struct {
+	transfer *server.Transfer
+	code     string
+	err      error
+}
+
+type Model struct {
+	path              string
+	files             list.Model
+	progress          progress.Model
+	spinner           spinner.Model
+	width, height     int
+	transfer          *server.Transfer
+	code              string
+	err               string
+	starting          bool
+	help              bool
+	selected          map[string]selection
+	selectionRevision uint64
+	result            *server.Snapshot
+	keepSelection     bool
+	history           historyState
+	historyTab        bool
+	notice            string
+}
+
+func New() Model {
+	delegate := list.NewDefaultDelegate()
+	delegate.ShowDescription = false
+	delegate.SetHeight(1)
+	delegate.SetSpacing(0)
+	delegate.Styles.NormalTitle = lipgloss.NewStyle().Foreground(text).PaddingLeft(2)
+	delegate.Styles.SelectedTitle = lipgloss.NewStyle().Foreground(mauve).Bold(true).BorderLeft(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(mauve).PaddingLeft(1)
+	selected := make(map[string]selection)
+	files := list.New(nil, selectionDelegate{delegate, selected}, 40, 15)
+	files.Title = "FILES"
+	files.Styles.Title = accent
+	files.Styles.TitleBar = lipgloss.NewStyle()
+	files.SetShowStatusBar(false)
+	files.SetShowHelp(false)
+	files.SetShowPagination(false)
+	files.DisableQuitKeybindings()
+	files.FilterInput.PromptStyle = accent
+	files.FilterInput.Cursor.Style = accent
+	bar := progress.New(progress.WithGradient("#89b4fa", "#a6e3a1"), progress.WithoutPercentage())
+	spin := spinner.New()
+	spin.Spinner = spinner.Dot
+	spin.Style = accent
+	m := Model{files: files, progress: bar, spinner: spin, width: 80, height: 24, selected: selected}
+	store, historyErr := history.Default()
+	m.history.store = store
+	if historyErr != nil {
+		m.history.message = historyErr.Error()
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		m.err = err.Error()
+		cwd = "."
+	}
+	m.load(cwd)
+	return m
+}
+
+func (m *Model) load(path string) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		m.err = err.Error()
+		return
+	}
+	items := make([]list.Item, 0, len(entries))
+	for _, d := range entries {
+		info, err := d.Info()
+		if err != nil {
+			continue
+		}
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			continue
+		}
+		items = append(items, item{path: filepath.Join(path, d.Name()), info: info})
+	}
+	// os.ReadDir sorts by name; keep folders first.
+	ordered := make([]list.Item, 0, len(items))
+	for _, i := range items {
+		if i.(item).info.IsDir() {
+			ordered = append(ordered, i)
+		}
+	}
+	for _, i := range items {
+		if !i.(item).info.IsDir() {
+			ordered = append(ordered, i)
+		}
+	}
+	m.files.ResetFilter()
+	m.files.SetItems(ordered)
+	m.files.Select(0)
+	m.path = path
+	m.err = ""
+}
+
+func tick() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+func (m Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, tick()) }
+
+func start(paths []string, store *history.Store) tea.Cmd {
+	return func() tea.Msg {
+		ip, err := netutil.LANIP()
+		if err != nil {
+			return startedMsg{err: err}
+		}
+		t, err := server.StartWithHistory(paths, ip, store)
+		if err != nil {
+			return startedMsg{err: err}
+		}
+		code, err := qr.Render(t.URL)
+		if err != nil {
+			t.Close()
+			return startedMsg{err: err}
+		}
+		return startedMsg{transfer: t, code: code}
+	}
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
+		m.progress.Width = max(10, min(50, m.width-6))
+		return m, nil
+	case measuredMsg:
+		if current, ok := m.selected[msg.path]; ok && current.revision == msg.revision {
+			m.selected[msg.path] = selection{size: msg.size, err: msg.err, revision: msg.revision}
+		}
+		return m, nil
+	case startedMsg:
+		m.starting = false
+		if msg.err != nil {
+			m.result = &server.Snapshot{State: server.Failed, Error: msg.err.Error()}
+			return m, nil
+		}
+		m.transfer, m.code = msg.transfer, msg.code
+		return m, m.progress.SetPercent(0)
+	case tickMsg:
+		if m.transfer != nil {
+			snapshot := m.transfer.Snapshot()
+			if snapshot.State == server.Sending && snapshot.Total > 0 {
+				return m, tea.Batch(tick(), m.progress.SetPercent(min(1, float64(snapshot.Bytes)/float64(snapshot.Total))))
+			}
+		}
+		return m, tick()
+	case progress.FrameMsg:
+		updated, cmd := m.progress.Update(msg)
+		m.progress = updated.(progress.Model)
+		return m, cmd
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		return m, cmd
+	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" || (msg.String() == "q" && m.files.FilterState() != list.Filtering && !m.starting) {
+			if m.transfer != nil {
+				m.transfer.Close()
+			}
+			return m, tea.Quit
+		}
+		if m.starting {
+			return m, nil
+		}
+		if m.transfer != nil || m.result != nil {
+			snapshot := m.transferSnapshot()
+			if snapshot.Finished() {
+				switch msg.String() {
+				case " ", "k":
+					m.keepSelection = !m.keepSelection
+				case "enter", "esc", "backspace":
+					if !m.keepSelection {
+						clear(m.selected)
+					}
+					m.transfer = nil
+					m.result = nil
+					m.code = ""
+					m.keepSelection = false
+					m.notice = ""
+					m.historyTab = false
+				}
+			} else if msg.String() == "esc" || msg.String() == "backspace" {
+				m.transfer.Close()
+			}
+			return m, nil
+		}
+		if m.historyTab {
+			cmd := m.historyKey(msg.String())
+			return m, cmd
+		}
+		if m.files.FilterState() != list.Filtering {
+			switch msg.String() {
+			case "tab", "h":
+				m.historyTab = true
+				m.history.message = ""
+				m.history.refresh()
+				return m, nil
+			case "?":
+				m.help = !m.help
+				return m, nil
+			case "backspace":
+				m.load(filepath.Dir(m.path))
+				return m, nil
+			case "enter":
+				if i, ok := m.files.SelectedItem().(item); ok && i.info.IsDir() {
+					m.load(i.path)
+				}
+				return m, nil
+			case " ":
+				return m, m.toggleSelection()
+			case "a":
+				return m, m.selectAll()
+			case "A":
+				clear(m.selected)
+				return m, nil
+			case "s":
+				paths := m.selectedPaths()
+				if len(paths) > 0 {
+					m.starting = true
+					m.err = ""
+					m.notice = ""
+					return m, start(paths, m.history.store)
+				}
+				m.err = "Select a file or folder first."
+				return m, nil
+			}
+		}
+	case tea.MouseMsg:
+		if m.transfer != nil || m.result != nil || m.starting {
+			return m, nil
+		}
+		if m.historyTab {
+			switch msg.Button {
+			case tea.MouseButtonWheelUp:
+				m.historyKey("up")
+			case tea.MouseButtonWheelDown:
+				m.historyKey("down")
+			}
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			m.files.CursorUp()
+			return m, nil
+		case tea.MouseButtonWheelDown:
+			m.files.CursorDown()
+			return m, nil
+		case tea.MouseButtonLeft:
+			if msg.Action == tea.MouseActionPress && msg.X < m.width*55/100 && msg.Y >= 4 {
+				row := msg.Y - 4
+				index := m.files.Paginator.Page*m.files.Paginator.PerPage + row
+				if row >= 0 && row < m.files.Paginator.PerPage && index < len(m.files.VisibleItems()) {
+					m.files.Select(index)
+				}
+			}
+			return m, nil
+		}
+	}
+	if m.transfer != nil || m.result != nil || m.starting || m.historyTab {
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.files, cmd = m.files.Update(msg)
+	return m, cmd
+}
+
+func bytes(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	value := float64(n)
+	for _, unit := range []string{"KB", "MB", "GB", "TB"} {
+		value /= 1024
+		if value < 1024 || unit == "TB" {
+			return fmt.Sprintf("%.1f %s", value, unit)
+		}
+	}
+	return ""
+}
+
+func title() string {
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFD166")).Render("SUNNY")
+}
+
+func (m Model) View() string {
+	if m.width < 50 || m.height < 15 {
+		return "Resize the terminal to use Sunny.\nq quit"
+	}
+	var content string
+	if m.starting {
+		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.spinner.View()+" Preparing transfer...")
+	} else if m.transfer != nil || m.result != nil {
+		content = m.transferView()
+	} else if m.historyTab {
+		content = m.historyView()
+	} else {
+		content = m.browserView()
+	}
+	return lipgloss.NewStyle().Foreground(text).Background(base).Render(content)
+}
+
+func (m Model) browserView() string {
+	leftWidth := m.width * 55 / 100
+	rightWidth := m.width - leftWidth
+	panelHeight := max(3, m.height-6)
+	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(surface).Padding(0, 1).Height(panelHeight)
+	left := panel.Width(leftWidth - 2).Render(m.files.View())
+	preview := dim.Render("Select an item to preview.")
+	if i, ok := m.files.SelectedItem().(item); ok {
+		kind := "File"
+		size := bytes(i.info.Size())
+		if i.info.IsDir() {
+			kind = "Folder · ZIP archive"
+			size = "Calculated when sending"
+		}
+		if ext := filepath.Ext(i.info.Name()); ext != "" && !i.info.IsDir() {
+			kind = strings.ToUpper(strings.TrimPrefix(ext, ".")) + " file"
+		}
+		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
+	}
+	if m.help {
+		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nq            Quit"
+	}
+	right := panel.Width(rightWidth - 2).Render(lipgloss.NewStyle().Width(rightWidth - 4).MaxHeight(panelHeight).Render(preview))
+	head := m.tabs()
+	path := lipgloss.NewStyle().MaxWidth(m.width - 4).Render("  " + dim.Render(m.path))
+	hint := dim.Render(" ↑↓ move  space mark  a/A all/clear  / filter  tab/h history  ? help") + "  " + accent.Render("s SEND")
+	status := accent.Render(" "+m.selectionStatus()) + dim.Render(fmt.Sprintf(" · page %d/%d", m.files.Paginator.Page+1, m.files.Paginator.TotalPages))
+	if m.files.FilterState() == list.FilterApplied {
+		status += dim.Render(" · filter: " + m.files.FilterValue())
+	}
+	if m.err != "" {
+		status = accent.Render(" "+m.selectionStatus()) + lipgloss.NewStyle().Foreground(red).Render(" · "+m.err)
+	}
+	footer := lipgloss.NewStyle().MaxWidth(m.width)
+	return head + "\n" + path + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n" + footer.Render(status) + "\n" + footer.Render(hint)
+}
+
+func (m Model) transferSnapshot() server.Snapshot {
+	if m.result != nil {
+		return *m.result
+	}
+	return m.transfer.Snapshot()
+}
+
+func (m Model) transferView() string {
+	s := m.transferSnapshot()
+	var body string
+	switch s.State {
+	case server.Waiting:
+		body = m.spinner.View() + " " + accent.Render(string(s.State)) + "\n" + m.transfer.URL + "\n" + m.code + "\n" + dim.Render("Scan with your phone on the same Wi-Fi · Esc cancel · q quit")
+		if s.Error != "" {
+			body = lipgloss.NewStyle().Foreground(red).Render(s.Error) + "\n" + body
+		}
+		extraLines := 0
+		if m.notice != "" {
+			extraLines++
+		}
+		if s.HistoryError != "" {
+			extraLines++
+		}
+		if lipgloss.Width(m.code) > m.width || lipgloss.Height(body)+extraLines > m.height {
+			body = accent.Render(string(s.State)) + "\n\n" + m.transfer.URL + "\n\n" + dim.Render("Enlarge terminal to show QR · Esc cancel · q quit")
+		}
+	case server.Sending:
+		pct := 0.0
+		if s.Total > 0 {
+			pct = min(1, float64(s.Bytes)/float64(s.Total))
+		}
+		body = accent.Render(fmt.Sprintf("Sending %.0f%%", pct*100)) + "\n\n" + m.progress.View() + "\n" + fmt.Sprintf("%s / %s   ·   %.2f MB/s", bytes(s.Bytes), bytes(s.Total), s.Speed/1e6) + "\n\n" + dim.Render("Esc cancel · q quit")
+	case server.Done:
+		body = lipgloss.NewStyle().Foreground(green).Bold(true).Render("✓  Done") + "\n\n" + m.progress.ViewAs(1) + "\n" + fmt.Sprintf("%s sent · %.2f MB/s", bytes(s.Total), s.Speed/1e6)
+	case server.Failed:
+		body = lipgloss.NewStyle().Foreground(red).Bold(true).Render("✗  Failed") + "\n\n" + s.Error
+	case server.Cancelled:
+		body = lipgloss.NewStyle().Foreground(lipgloss.Color("#f9e2af")).Bold(true).Render("○  Cancelled") + "\n\n" + s.Error
+	}
+	if m.notice != "" {
+		body += "\n" + lipgloss.NewStyle().Foreground(yellow).Render(m.notice)
+	}
+	if s.HistoryError != "" {
+		body += "\n" + lipgloss.NewStyle().Foreground(red).Render(s.HistoryError)
+	}
+	if s.Finished() {
+		check := "[ ]"
+		if m.keepSelection {
+			check = "[✓]"
+		}
+		body += "\n\n" + accent.Render(check+" Keep selection (space)") + "\n\n" + dim.Render("Enter send more · Esc back · q quit")
+	}
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Align(lipgloss.Center).Render(body))
+}
