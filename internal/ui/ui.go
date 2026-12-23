@@ -125,6 +125,9 @@ func (m *Model) load(path string) {
 	}
 	items := make([]list.Item, 0, len(entries))
 	for _, d := range entries {
+		if strings.HasPrefix(d.Name(), ".") {
+			continue
+		}
 		info, err := d.Info()
 		if err != nil {
 			continue

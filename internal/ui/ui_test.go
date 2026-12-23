@@ -20,13 +20,19 @@ func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: [
 
 func TestSelectionAndReturnFlow(t *testing.T) {
 	folder := t.TempDir()
-	for _, name := range []string{"a.txt", "b.txt"} {
+	for _, name := range []string{"a.txt", "b.txt", ".hidden.txt"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte("123"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Mkdir(filepath.Join(folder, ".hidden-folder"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	m := New()
 	m.load(folder)
+	if len(m.files.Items()) != 2 {
+		t.Fatal("hidden entries were included in the file list")
+	}
 	m = key(m, tea.KeyMsg{Type: tea.KeySpace})
 	if len(m.selected) != 1 || m.files.Index() != 1 || !strings.Contains(m.View(), "1 selected · 3 B") {
 		t.Fatal("space did not mark and advance")
