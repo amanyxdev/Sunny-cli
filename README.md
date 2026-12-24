@@ -8,7 +8,9 @@ Sunny is a lightweight terminal application written in Go. Browse your files, se
 
 Installing Sunny, browsing files, sending them to a phone, and receiving files from a phone:
 
-[![Watch Sunny in action](docs/demo-poster.png)](docs/demo.mp4)
+<video src="docs/demo.mp4" controls>
+  <a href="docs/demo.mp4">Watch the demo video</a>
+</video>
 
 [Watch the demo video (MP4, 43s)](docs/demo.mp4)
 
