@@ -4,6 +4,14 @@ Share files between your computer and phone over your local network, directly fr
 
 Sunny is a lightweight terminal application written in Go. Browse your files, select what you want to share, and scan a QR code on your phone to download them, or receive files from your phone. Everything runs locally, with no account, cloud storage, or companion mobile app required.
 
+## Demo
+
+Installing Sunny, browsing files, sending them to a phone, and receiving files from a phone:
+
+[![Watch Sunny in action](docs/demo-poster.png)](docs/demo.mp4)
+
+[Watch the demo video (MP4, 43s)](docs/demo.mp4)
+
 ## Features
 
 - Interactive terminal file browser with keyboard and mouse navigation, search, and file previews (type and size).
