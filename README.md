@@ -4,36 +4,23 @@ Share files between your computer and phone over your local network, directly fr
 
 Sunny is a lightweight terminal application written in Go. Browse your files, select what you want to share, and scan a QR code on your phone to download them, or receive files from your phone. Everything runs locally, with no account, cloud storage, or companion mobile app required.
 
-## Features
-
-- Interactive terminal file browser with keyboard and mouse navigation, search, and file previews (type and size).
-- Multi-select files and folders across directories.
-- QR codes and direct download links that work in your phone's browser.
-- Original file downloads for single files and one streamed ZIP archive for folders or multi-select.
-- Offline monochrome phone page for uploading.
-- Live transfer progress, file size, and download speed.
-- Receive multiple batches of photos, videos, and documents through an offline mobile upload page.
-- Live per-file receive progress and collision-safe saving.
-- Persistent transfer history with direction, device details, timestamps, transfer statistics, quick resending, and opening received folders.
-- Single-use download links with automatic server shutdown and a five-minute send timeout.
-
 ## Getting started
-
-### Requirements
-
-- Go 1.24 or later only when building from source.
-- Linux or macOS and a Unicode-capable terminal (at least 50 × 15).
-- A computer and phone connected to the same local network.
 
 ### Quick install (Linux and macOS)
 
-With curl and a SHA-256 checksum utility (`sha256sum` or `shasum`) installed, run the following command from any directory. Sunny supports AMD64 and ARM64 on Linux and macOS.
+Install the latest stable release with one command. Go is not required.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/amanyxdev/Sunny-cli/main/install.sh | sh
 ```
 
-The installer downloads the latest stable release binary, verifies its SHA-256 checksum, and installs it to `~/.local/bin/sunny` without requiring sudo. Run `sunny` to launch the application.
+The installer downloads the [latest release](https://github.com/amanyxdev/Sunny-cli/releases/latest), verifies its SHA-256 checksum, and installs Sunny to `~/.local/bin/sunny` without requiring sudo. It supports AMD64 and ARM64 on Linux and macOS and requires curl and `sha256sum` or `shasum`.
+
+Launch Sunny with:
+
+```sh
+sunny
+```
 
 If your shell cannot find Sunny, add the installation directory to your PATH.
 
@@ -65,7 +52,7 @@ If you installed Sunny before the updater was introduced, run the curl installat
 
 ### Build from source
 
-Open the project directory and run:
+With Go 1.24 or later installed, open the project directory and run:
 
 ```sh
 go build -o sunny ./cmd/sunny
@@ -90,7 +77,22 @@ You can also run it directly during development:
 go run ./cmd/sunny
 ```
 
+## Features
+
+- Interactive terminal file browser with keyboard and mouse navigation, search, and file previews (type and size).
+- Multi-select files and folders across directories.
+- QR codes and direct download links that work in your phone's browser.
+- Original file downloads for single files and one streamed ZIP archive for folders or multi-select.
+- Offline monochrome phone page for uploading.
+- Live transfer progress, file size, and download speed.
+- Receive multiple batches of photos, videos, and documents through an offline mobile upload page.
+- Live per-file receive progress and collision-safe saving.
+- Persistent transfer history with direction, device details, timestamps, transfer statistics, quick resending, and opening received folders.
+- Single-use download links with automatic server shutdown and a five-minute send timeout.
+
 ## How to use
+
+Use a Unicode-capable terminal (at least 50 × 15) and connect your computer and phone to the same local network.
 
 1. Launch Sunny from the directory you want to browse.
 2. Highlight a file or folder. Press **Space** to mark multiple items.
@@ -200,8 +202,8 @@ Built with Go, Bubble Tea, Bubbles, Lip Gloss, and go-qrcode.
 To publish a stable release, push a semantic version tag after merging the release changes into `main`:
 
 ```sh
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.3.1
+git push origin v0.3.1
 ```
 
-The release workflow runs the tests, builds binaries for Linux and macOS on AMD64 and ARM64, and publishes the binaries and their SHA-256 checksums to GitHub Releases. The installer and updater use the latest published stable release. Publish a new version tag whenever you want users to receive an update. The first tagged release must be published before the new curl installer can download it.
+The release workflow runs the tests, builds binaries for Linux and macOS on AMD64 and ARM64, and publishes the binaries and their SHA-256 checksums to GitHub Releases. The installer and updater use the latest published stable release. Publish a new version tag whenever you want users to receive an update. [Browse published releases](https://github.com/amanyxdev/Sunny-cli/releases).
