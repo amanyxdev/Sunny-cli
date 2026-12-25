@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"sunny/internal/history"
 	"sunny/internal/server"
+	"sunny/internal/update"
 )
 
 func key(m Model, message tea.KeyMsg) Model {
@@ -96,5 +97,36 @@ func TestHistoryNavigation(t *testing.T) {
 	m = key(m, tea.KeyMsg{Type: tea.KeyTab})
 	if m.historyTab {
 		t.Fatal("tab did not return to browser")
+	}
+}
+
+func TestUpdateWaitsForTransferAndCanBeDismissed(t *testing.T) {
+	m := New()
+	m.result = &server.Snapshot{State: server.Done}
+	updated, _ := m.Update(releaseCheckedMsg{release: &update.Release{Version: "v0.4.0"}})
+	m = updated.(Model)
+	if m.updatePopup() {
+		t.Fatal("update interrupted transfer result")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.updatePopup() || !strings.Contains(m.View(), "New update available") {
+		t.Fatal("update prompt missing after return")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.updatePopup() || !strings.Contains(m.View(), "Update to v0.4.0") {
+		t.Fatal("update prompt was not dismissed")
+	}
+	m = key(m, runes("u"))
+	if !m.updatePopup() {
+		t.Fatal("update prompt was not reopened")
+	}
+	m = key(m, runes("u"))
+	if !m.updater.installing {
+		t.Fatal("update was not started")
+	}
+	updated, _ = m.Update(releaseInstalledMsg{})
+	m = updated.(Model)
+	if !m.updater.installed || !strings.Contains(m.View(), "Sunny updated") {
+		t.Fatal("update success was not displayed")
 	}
 }

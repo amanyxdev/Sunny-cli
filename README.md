@@ -21,19 +21,19 @@ Sunny is a lightweight terminal application written in Go. Browse your files, se
 
 ### Requirements
 
-- Go 1.24 or later to build from source.
+- Go 1.24 or later only when building from source.
 - Linux or macOS and a Unicode-capable terminal (at least 50 × 15).
 - A computer and phone connected to the same local network.
 
 ### Quick install (Linux and macOS)
 
-With Go 1.24 or later and curl installed, run the following command from any directory.
+With curl and a SHA-256 checksum utility (`sha256sum` or `shasum`) installed, run the following command from any directory. Sunny supports AMD64 and ARM64 on Linux and macOS.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/amanyxdev/Sunny-cli/main/install.sh | sh
 ```
 
-The installer downloads the current source, builds Sunny, and installs it to `~/.local/bin/sunny` without requiring sudo. Run `sunny` to launch the application.
+The installer downloads the latest stable release binary, verifies its SHA-256 checksum, and installs it to `~/.local/bin/sunny` without requiring sudo. Run `sunny` to launch the application.
 
 If your shell cannot find Sunny, add the installation directory to your PATH.
 
@@ -42,13 +42,26 @@ export PATH="$HOME/.local/bin:$PATH"
 sunny
 ```
 
-Add the `export` line to your shell's startup file (such as `~/.zshrc` or `~/.bashrc`) to make the change permanent. To update Sunny, run the same installation command again.
+Add the `export` line to your shell's startup file (such as `~/.zshrc` or `~/.bashrc`) to make the change permanent.
 
 To install into a different directory, set `SUNNY_INSTALL_DIR`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/amanyxdev/Sunny-cli/main/install.sh | SUNNY_INSTALL_DIR="$HOME/bin" sh
 ```
+
+### Update Sunny
+
+Check your installed version and install the latest stable release from GitHub:
+
+```sh
+sunny --version
+sunny update
+```
+
+Sunny also checks for updates asynchronously when you launch a release build. If a newer version is available, the file browser displays an update popup. Press **u** to install or **Esc** to postpone. You can reopen the popup with **u** and quit and reopen Sunny after a successful update. Update prompts wait until you return to the file browser, so transfers continue uninterrupted. Sunny continues to work offline when the update check fails.
+
+If you installed Sunny before the updater was introduced, run the curl installation command once to get a versioned release. Development builds (`go build`, `go run`, and `go install` without release linker flags) report `dev` and skip release updates.
 
 ### Build from source
 
@@ -118,6 +131,7 @@ SHARECLI_MAX_FILE_SIZE=1073741824 ./sunny
 | r | Receive files from a phone |
 | Tab / h | Open transfer history |
 | ? | Toggle help |
+| u | Open an available update |
 | q / Ctrl+C | Quit |
 
 You can also use the mouse to select entries and scroll.
@@ -183,4 +197,11 @@ Built with Go, Bubble Tea, Bubbles, Lip Gloss, and go-qrcode.
 
 ## Release
 
-**v0.2.0** — Initial release.
+To publish a stable release, push a semantic version tag after merging the release changes into `main`:
+
+```sh
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+The release workflow runs the tests, builds binaries for Linux and macOS on AMD64 and ARM64, and publishes the binaries and their SHA-256 checksums to GitHub Releases. The installer and updater use the latest published stable release. Publish a new version tag whenever you want users to receive an update. The first tagged release must be published before the new curl installer can download it.

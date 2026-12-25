@@ -78,6 +78,7 @@ type Model struct {
 	historyTab        bool
 	notice            string
 	receive           *receiveState
+	updater           updateState
 }
 
 func New() Model {
@@ -162,7 +163,7 @@ func (m *Model) load(path string) {
 func tick() tea.Cmd {
 	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
-func (m Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, tick()) }
+func (m Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, tick(), checkRelease()) }
 
 func start(paths []string, store *history.Store) tea.Cmd {
 	return func() tea.Msg {
@@ -191,6 +192,17 @@ func (m *Model) launchSend(paths []string) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case releaseCheckedMsg:
+		m.updater.release = msg.release
+		return m, nil
+	case releaseInstalledMsg:
+		m.updater.installing = false
+		if msg.err != nil {
+			m.updater.err = msg.err.Error()
+		} else {
+			m.updater.installed = true
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
@@ -277,6 +289,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 	case tea.KeyMsg:
+		if m.updatePopup() {
+			cmd := m.updateKey(msg.String())
+			return m, cmd
+		}
+		if m.updateAvailable() && msg.String() == "u" {
+			m.updater.dismissed = false
+			return m, nil
+		}
 		if m.receive != nil {
 			if msg.String() == "ctrl+c" || (msg.String() == "q" && (!m.receive.picking || m.files.FilterState() != list.Filtering)) {
 				m.leaveReceive()
@@ -367,6 +387,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseMsg:
+		if m.updatePopup() {
+			return m, nil
+		}
 		if m.receive != nil {
 			switch msg.Button {
 			case tea.MouseButtonWheelUp:
@@ -445,7 +468,9 @@ func (m Model) View() string {
 		return "Resize the terminal to use Sunny.\nq quit"
 	}
 	var content string
-	if m.receive != nil {
+	if m.updatePopup() {
+		content = m.updateView()
+	} else if m.receive != nil {
 		content = m.receiveView()
 	} else if m.starting {
 		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.spinner.View()+" Preparing transfer...")
@@ -479,7 +504,7 @@ func (m Model) browserView() string {
 		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
 	}
 	if m.help {
-		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\nq            Quit"
+		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\nu            Available update\nq            Quit"
 	}
 	right := panel.Width(rightWidth - 2).Render(lipgloss.NewStyle().Width(rightWidth - 4).MaxHeight(panelHeight).Render(preview))
 	head := m.tabs()
@@ -491,6 +516,9 @@ func (m Model) browserView() string {
 	}
 	if m.err != "" {
 		status = accent.Render(" "+m.selectionStatus()) + lipgloss.NewStyle().Foreground(red).Render(" · "+m.err)
+	}
+	if m.updateAvailable() && m.updater.dismissed {
+		hint = accent.Render(" u Update to "+m.updater.release.Version) + "  " + dim.Render("? help")
 	}
 	footer := lipgloss.NewStyle().MaxWidth(m.width)
 	return head + "\n" + path + "\n" + lipgloss.JoinHorizontal(lipgloss.Top, left, right) + "\n" + footer.Render(status) + "\n" + footer.Render(hint)
