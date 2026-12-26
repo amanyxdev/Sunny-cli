@@ -19,7 +19,7 @@ import (
 )
 
 // Version is set by the release build's linker flags.
-var Version = "dev"
+var Version = "v0.4.0"
 
 const repository = "https://github.com/amanyxdev/Sunny-cli"
 const latestAPI = "https://api.github.com/repos/amanyxdev/Sunny-cli/releases/latest"

@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/term"
+	"sunny/internal/preview"
 	"sunny/internal/ui"
 	"sunny/internal/update"
 )
@@ -23,6 +26,11 @@ func run() error {
 		switch os.Args[1] {
 		case "--version", "-v", "version":
 			fmt.Println("Sunny", update.Version)
+			c, err := preview.ReadConfig()
+			if err != nil {
+				return err
+			}
+			fmt.Println("Preview:", preview.Detect(c.Mode, os.Getenv, preview.Query).Name())
 			return nil
 		case "update":
 			if len(os.Args) != 2 {
@@ -46,12 +54,45 @@ func run() error {
 			fmt.Println("Sunny updated to " + release.Version + ".")
 			return nil
 		case "--help", "-h", "help":
-			fmt.Println("Usage: sunny [--version | update | --help]\nRun sunny without arguments to open the file browser.")
+			fmt.Println("Usage: sunny [--version | update | --help]\nRun sunny without arguments to open the file browser.\nOptions: --preview=auto|kitty|iterm|sixel|halfblock|off, --no-preview, --preview-debug")
 			return nil
 		default:
-			return fmt.Errorf("unknown command %q; run sunny --help", os.Args[1])
+			// Browser options are parsed below.
 		}
 	}
-	_, err := tea.NewProgram(ui.New(), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	config, err := preview.ReadConfig()
+	if err != nil {
+		return err
+	}
+	flags := flag.NewFlagSet("sunny", flag.ContinueOnError)
+	flags.StringVar(&config.Mode, "preview", config.Mode, "preview backend")
+	noPreview := flags.Bool("no-preview", false, "hide preview pane")
+	debug := flags.Bool("preview-debug", false, "print detected preview backend")
+	if err = flags.Parse(os.Args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unknown command %q; run sunny --help", flags.Arg(0))
+	}
+	if *noPreview {
+		config.Mode = "off"
+	}
+	if err = config.Validate(); err != nil {
+		return err
+	}
+	backend := preview.Detect(config.Mode, os.Getenv, preview.Query)
+	if *debug {
+		fmt.Printf("Preview: %s (supported: %t)\n", backend.Name(), backend.Supported())
+		return nil
+	}
+	if config.Mode == "off" {
+		backend = preview.Detect("auto", os.Getenv, nil)
+	}
+	if !term.IsTerminal(os.Stdout.Fd()) {
+		backend = preview.Disabled{}
+	}
+	output := &preview.Output{File: os.Stdout}
+	defer output.Finish()
+	_, err = tea.NewProgram(ui.NewWithPreview(config, backend, output), tea.WithOutput(output), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	return err
 }

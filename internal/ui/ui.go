@@ -13,9 +13,11 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"sunny/internal/history"
 	"sunny/internal/netutil"
+	"sunny/internal/preview"
 	"sunny/internal/qr"
 	"sunny/internal/server"
 )
@@ -46,12 +48,12 @@ func (i item) Title() string {
 	}
 	prefix += fileIcon(i.info.Name(), i.info.IsDir()) + " "
 	if i.info.IsDir() {
-		return prefix + i.info.Name() + "/"
+		return prefix + safeLine(i.info.Name()) + "/"
 	}
-	return prefix + i.info.Name()
+	return prefix + safeLine(i.info.Name())
 }
 func (i item) Description() string { return "" }
-func (i item) FilterValue() string { return i.info.Name() }
+func (i item) FilterValue() string { return safeLine(i.info.Name()) }
 
 type tickMsg time.Time
 type startedMsg struct {
@@ -80,9 +82,12 @@ type Model struct {
 	notice            string
 	receive           *receiveState
 	updater           updateState
+	preview           previewState
 }
 
-func New() Model {
+func New() Model { return NewWithPreview(preview.Defaults(), preview.Halfblock{TrueColor: true}, nil) }
+
+func NewWithPreview(config preview.Config, backend preview.Backend, output *preview.Output) Model {
 	delegate := list.NewDefaultDelegate()
 	delegate.ShowDescription = false
 	delegate.SetHeight(1)
@@ -116,6 +121,8 @@ func New() Model {
 		m.err = err.Error()
 		cwd = "."
 	}
+	m.preview = previewState{backend: backend, config: config, output: output, hidden: config.Mode == "off", cache: preview.NewCache(50)}
+	m.files.SetSize(max(10, m.leftWidth()-4), max(3, m.height-6))
 	m.load(cwd)
 	return m
 }
@@ -193,6 +200,37 @@ func (m *Model) launchSend(paths []string) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	updated, cmd := m.update(msg)
+	next := updated.(Model)
+	previousGraphic := m.preview.result.Graphic != "" && m.preview.backend.Name() != "halfblock"
+	previewCmd := next.syncPreview()
+	if previousGraphic && next.preview.generation != m.preview.generation && m.preview.backend.Name() != "kitty" {
+		// iTerm2 and Sixel have no portable delete-by-ID command.
+		cmd = tea.Batch(cmd, tea.ClearScreen)
+	}
+	if key, ok := msg.(tea.KeyMsg); ok && (key.String() == "ctrl+c" || (key.String() == "q" && next.files.FilterState() != list.Filtering)) && next.preview.output != nil {
+		next.preview.output.Set(nil)
+	} else {
+		next.publishGraphic()
+	}
+	return next, tea.Batch(cmd, previewCmd)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case previewDebounceMsg:
+		if msg.generation == m.preview.generation && m.preview.loading {
+			return m, m.loadPreview()
+		}
+		return m, nil
+	case previewResultMsg:
+		if msg.generation == m.preview.generation {
+			m.preview.result = msg.result
+			m.preview.loading = false
+		}
+		return m, nil
+	}
+
 	switch msg := msg.(type) {
 	case releaseCheckedMsg:
 		m.updater.release = msg.release
@@ -207,7 +245,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
+		if m.receive != nil && m.receive.picking {
+			m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
+		} else {
+			m.files.SetSize(max(10, m.leftWidth()-4), max(3, m.height-6))
+		}
 		m.progress.Width = max(10, min(50, m.width-6))
 		return m, nil
 	case receiveEventMsg:
@@ -344,12 +386,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.help {
+			if msg.String() == "?" || msg.String() == "esc" {
+				m.help = false
+			}
+			return m, nil
+		}
 		if m.historyTab {
 			cmd := m.historyKey(msg.String())
 			return m, cmd
 		}
 		if m.files.FilterState() != list.Filtering {
 			switch msg.String() {
+			case "p":
+				m.preview.hidden = !m.preview.hidden
+				m.files.SetSize(max(10, m.leftWidth()-4), max(3, m.height-6))
+				return m, nil
+			case "J":
+				m.preview.scroll = min(m.preview.scroll+1, m.previewScrollMax())
+				return m, nil
+			case "K":
+				m.preview.scroll = max(0, m.preview.scroll-1)
+				return m, nil
 			case "r":
 				m.beginReceive()
 				return m, nil
@@ -389,6 +447,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseMsg:
+		if m.help {
+			return m, nil
+		}
 		if m.updatePopup() {
 			return m, nil
 		}
@@ -429,7 +490,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.files.CursorDown()
 			return m, nil
 		case tea.MouseButtonLeft:
-			if msg.Action == tea.MouseActionPress && msg.X < m.width*55/100 && msg.Y >= 4 {
+			if msg.Action == tea.MouseActionPress && msg.X < m.leftWidth() && msg.Y >= 4 {
 				row := msg.Y - 4
 				index := m.files.Paginator.Page*m.files.Paginator.PerPage + row
 				if row >= 0 && row < m.files.Paginator.PerPage && index < len(m.files.VisibleItems()) {
@@ -480,6 +541,8 @@ func (m Model) View() string {
 		content = m.transferView()
 	} else if m.historyTab {
 		content = m.historyView()
+	} else if m.help {
+		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.helpView())
 	} else {
 		content = m.browserView()
 	}
@@ -487,31 +550,18 @@ func (m Model) View() string {
 }
 
 func (m Model) browserView() string {
-	leftWidth := m.width * 55 / 100
+	leftWidth := m.leftWidth()
 	rightWidth := m.width - leftWidth
 	panelHeight := max(3, m.height-6)
 	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(surface).Padding(0, 1).Height(panelHeight)
 	left := panel.Width(leftWidth - 2).Render(m.files.View())
-	preview := dim.Render("Select an item to preview.")
-	if i, ok := m.files.SelectedItem().(item); ok {
-		kind := "File"
-		size := bytes(i.info.Size())
-		if i.info.IsDir() {
-			kind = "Folder · ZIP archive"
-			size = "Calculated when sending"
-		}
-		if ext := filepath.Ext(i.info.Name()); ext != "" && !i.info.IsDir() {
-			kind = strings.ToUpper(strings.TrimPrefix(ext, ".")) + " file"
-		}
-		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(fileIcon(i.info.Name(), i.info.IsDir())+" "+i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
+	right := ""
+	if m.previewVisible() {
+		right = panel.Width(rightWidth - 2).Render(m.previewView(rightWidth-4, panelHeight))
 	}
-	if m.help {
-		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\nu            Available update\nq            Quit"
-	}
-	right := panel.Width(rightWidth - 2).Render(lipgloss.NewStyle().Width(rightWidth - 4).MaxHeight(panelHeight).Render(preview))
 	head := m.tabs()
-	path := lipgloss.NewStyle().MaxWidth(m.width - 4).Render("  " + dim.Render(m.path))
-	hint := " " + accent.Render("s "+iconSend+" SEND  r "+iconReceive+" RECEIVE") + "  " + dim.Render("↑↓ move  space mark  a/A all/clear  / filter  h history  ? help")
+	path := ansi.Truncate("  "+dim.Render(safeLine(m.path)), m.width-4, "…")
+	hint := " " + accent.Render("s "+iconSend+" SEND  r "+iconReceive+" RECEIVE") + "  " + dim.Render("↑↓ move  space mark  a/A all/clear  / filter  h history  p preview  ? help")
 	status := accent.Render(" "+m.selectionStatus()) + dim.Render(fmt.Sprintf(" · page %d/%d", m.files.Paginator.Page+1, m.files.Paginator.TotalPages))
 	if m.files.FilterState() == list.FilterApplied {
 		status += dim.Render(" · filter: " + m.files.FilterValue())

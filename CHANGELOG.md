@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.4.0
+
+### Added
+
+- Resizable, toggleable file preview pane with metadata, text, directory, ZIP, TAR and TAR.GZ previews.
+- Kitty, iTerm2, Sixel and truecolor or 256-color half-block image rendering for JPEG, PNG, GIF, WebP and BMP.
+- Automatic terminal detection, preview config and CLI overrides, and backend diagnostics.
+- Debounced background loading, stale-result rejection, a 50-entry LRU and preview scrolling.
+- Preview selection totals, security limits, regression tests and documentation.
+
+### Changed
+
+- Browser defaults to a 60/40 split and expands the file list when the preview is hidden.
+- Help opens as a dedicated view.
+- Source builds report v0.4.0 and release linker flags remain supported.
+
+### Fixed
+
+- Preview content and browser filenames are sanitized before terminal rendering.
+- Image graphics are cleared when the cursor, view or pane size changes, and on exit.

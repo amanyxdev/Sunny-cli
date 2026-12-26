@@ -105,7 +105,7 @@ func (m *Model) restoreBrowser() {
 	r.picking = false
 	m.path = r.browserPath
 	m.files = r.browserList
-	m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
+	m.files.SetSize(max(10, m.leftWidth()-4), max(3, m.height-6))
 	m.err = ""
 }
 
@@ -173,6 +173,7 @@ func (m *Model) receiveKey(key string) tea.Cmd {
 	case "f":
 		if r.session == nil {
 			r.picking = true
+			m.files.SetSize(max(10, m.width*55/100-4), max(3, m.height-6))
 			if info, err := os.Stat(r.folder); err == nil && info.IsDir() {
 				m.load(r.folder)
 			} else {
