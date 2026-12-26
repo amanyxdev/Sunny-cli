@@ -92,7 +92,7 @@ go run ./cmd/sunny
 
 ## How to use
 
-Use a Unicode-capable terminal (at least 50 × 15) and connect your computer and phone to the same local network.
+Use a Unicode-capable terminal (at least 50 × 15) and connect your computer and phone to the same local network. For file and navigation icons, set your terminal font to a Nerd Font Mono variant, such as JetBrainsMono Nerd Font Mono.
 
 1. Launch Sunny from the directory you want to browse.
 2. Highlight a file or folder. Press **Space** to mark multiple items.

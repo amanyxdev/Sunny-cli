@@ -44,8 +44,9 @@ func (i item) Title() string {
 	if i.marked {
 		prefix = "✓ "
 	}
+	prefix += fileIcon(i.info.Name(), i.info.IsDir()) + " "
 	if i.info.IsDir() {
-		return prefix + "▸ " + i.info.Name() + "/"
+		return prefix + i.info.Name() + "/"
 	}
 	return prefix + i.info.Name()
 }
@@ -90,7 +91,8 @@ func New() Model {
 	delegate.Styles.SelectedTitle = lipgloss.NewStyle().Foreground(mauve).Bold(true).BorderLeft(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(mauve).PaddingLeft(1)
 	selected := make(map[string]selection)
 	files := list.New(nil, selectionDelegate{delegate, selected}, 40, 15)
-	files.Title = "FILES"
+	files.Title = iconFolder + " FILES"
+	files.Filter = fileFilter
 	files.Styles.Title = accent
 	files.Styles.TitleBar = lipgloss.NewStyle()
 	files.SetShowStatusBar(false)
@@ -460,7 +462,7 @@ func bytes(n int64) string {
 }
 
 func title() string {
-	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFD166")).Render("SUNNY")
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFD166")).Render(iconSun + " SUNNY")
 }
 
 func (m Model) View() string {
@@ -501,7 +503,7 @@ func (m Model) browserView() string {
 		if ext := filepath.Ext(i.info.Name()); ext != "" && !i.info.IsDir() {
 			kind = strings.ToUpper(strings.TrimPrefix(ext, ".")) + " file"
 		}
-		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
+		preview = accent.Render("PREVIEW") + "\n\n" + lipgloss.NewStyle().Bold(true).Foreground(blue).Render(fileIcon(i.info.Name(), i.info.IsDir())+" "+i.info.Name()) + "\n\n" + dim.Render("Type") + "\n" + kind + "\n\n" + dim.Render("Size") + "\n" + size
 	}
 	if m.help {
 		preview = accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\nu            Available update\nq            Quit"
@@ -509,7 +511,7 @@ func (m Model) browserView() string {
 	right := panel.Width(rightWidth - 2).Render(lipgloss.NewStyle().Width(rightWidth - 4).MaxHeight(panelHeight).Render(preview))
 	head := m.tabs()
 	path := lipgloss.NewStyle().MaxWidth(m.width - 4).Render("  " + dim.Render(m.path))
-	hint := " " + accent.Render("s SEND  r RECEIVE") + "  " + dim.Render("↑↓ move  space mark  a/A all/clear  / filter  h history  ? help")
+	hint := " " + accent.Render("s "+iconSend+" SEND  r "+iconReceive+" RECEIVE") + "  " + dim.Render("↑↓ move  space mark  a/A all/clear  / filter  h history  ? help")
 	status := accent.Render(" "+m.selectionStatus()) + dim.Render(fmt.Sprintf(" · page %d/%d", m.files.Paginator.Page+1, m.files.Paginator.TotalPages))
 	if m.files.FilterState() == list.FilterApplied {
 		status += dim.Render(" · filter: " + m.files.FilterValue())
@@ -555,7 +557,7 @@ func (m Model) transferView() string {
 		if s.Total > 0 {
 			pct = min(1, float64(s.Bytes)/float64(s.Total))
 		}
-		body = accent.Render(fmt.Sprintf("Sending %.0f%%", pct*100)) + "\n\n" + m.progress.View() + "\n" + fmt.Sprintf("%s / %s   ·   %.2f MB/s", bytes(s.Bytes), bytes(s.Total), s.Speed/1e6) + "\n\n" + dim.Render("Esc cancel · q quit")
+		body = accent.Render(fmt.Sprintf("%s Sending %.0f%%", iconSend, pct*100)) + "\n\n" + m.progress.View() + "\n" + fmt.Sprintf("%s / %s   ·   %.2f MB/s", bytes(s.Bytes), bytes(s.Total), s.Speed/1e6) + "\n\n" + dim.Render("Esc cancel · q quit")
 	case server.Done:
 		body = lipgloss.NewStyle().Foreground(green).Bold(true).Render("✓  Done") + "\n\n" + m.progress.ViewAs(1) + "\n" + fmt.Sprintf("%s sent · %.2f MB/s", bytes(s.Total), s.Speed/1e6)
 	case server.Failed:

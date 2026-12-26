@@ -19,6 +19,40 @@ func key(m Model, message tea.KeyMsg) Model {
 }
 func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
 
+func TestFileIconsAndFilter(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.Mkdir(filepath.Join(folder, "photos.jpg"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"café.JPG", "main.go", "unknown"} {
+		if err := os.WriteFile(filepath.Join(folder, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New()
+	m.load(folder)
+	view := m.files.View()
+	for _, title := range []string{"\uf07b photos.jpg/", "\uf1c5 café.JPG", "\uf1c9 main.go", "\uf15b unknown"} {
+		if !strings.Contains(view, title) {
+			t.Fatalf("missing icon or filename %q", title)
+		}
+	}
+	marked := m.files.Items()[0].(item)
+	marked.marked = true
+	if marked.Title() != "✓ \uf07b photos.jpg/" {
+		t.Fatalf("marked folder title: %q", marked.Title())
+	}
+	ranks := m.files.Filter("JPG", []string{"café.JPG", "main.go"})
+	if len(ranks) != 1 || ranks[0].Index != 0 {
+		t.Fatalf("search should match the filename: %v", ranks)
+	}
+	for i, index := range ranks[0].MatchedIndexes {
+		if index != 9+i {
+			t.Fatalf("incorrect match position after icon: %v", ranks[0].MatchedIndexes)
+		}
+	}
+}
+
 func TestSelectionAndReturnFlow(t *testing.T) {
 	folder := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt", ".hidden.txt"} {

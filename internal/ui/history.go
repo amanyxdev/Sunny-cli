@@ -160,9 +160,9 @@ func (m *Model) historyKey(key string) tea.Cmd {
 }
 
 func (m Model) tabs() string {
-	browser, past := accent.Render("[ Browser ]"), dim.Render(" History ")
+	browser, past := accent.Render("[ "+iconFolder+" Browser ]"), dim.Render(" "+iconHistory+" History ")
 	if m.historyTab {
-		browser, past = dim.Render(" Browser "), accent.Render("[ History ]")
+		browser, past = dim.Render(" "+iconFolder+" Browser "), accent.Render("[ "+iconHistory+" History ]")
 	}
 	return "  " + title() + "   " + browser + " " + past
 }
@@ -228,9 +228,9 @@ func (m Model) historyRow(entry history.Entry, selected bool, now time.Time) []s
 	speed := fmt.Sprintf("%.2f MB/s", entry.AverageSpeed/1e6)
 	count := fmt.Sprintf("%d item(s)", len(entry.Items))
 	dot := statusDot(entry.Status)
-	arrow := "↑"
+	arrow := iconSend
 	if entry.Direction == history.Received {
-		arrow = "↓"
+		arrow = iconReceive
 	}
 	dot = arrow + " " + dot
 	when := relativeTime(entry.Timestamp, now)

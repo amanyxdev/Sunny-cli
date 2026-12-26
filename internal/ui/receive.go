@@ -200,7 +200,7 @@ func (m Model) receiveView() string {
 		return m.tabs() + "\n" + dim.Render("  Choose save folder · "+m.path) + "\n" + m.files.View() + "\n" + dim.Render("Enter open folder · Space choose current · Backspace parent · Esc back") + "\n" + m.err
 	}
 	if r.session == nil {
-		body = accent.Render("RECEIVE FROM PHONE") + "\n\n" + dim.Render("Save folder") + "\n" + r.folder + "\n\n" + dim.Render("Enter confirm · f choose folder · Esc back · q quit")
+		body = accent.Render(iconReceive+" RECEIVE FROM PHONE") + "\n\n" + dim.Render(iconFolder+" Save folder") + "\n" + r.folder + "\n\n" + dim.Render("Enter confirm · f choose folder · Esc back · q quit")
 	} else if r.confirm {
 		body = accent.Render("Stop receiving files?") + "\n\n" + dim.Render("Incomplete uploads will be removed.") + "\n\n" + dim.Render("y confirm · n / Esc continue")
 	} else if r.showQR && !r.ended {
@@ -225,7 +225,7 @@ func (m Model) receiveView() string {
 		case r.ended:
 			state = "Session ended"
 		case r.active():
-			state = string(server.Receiving)
+			state = iconReceive + " " + string(server.Receiving)
 		case completed > 0:
 			state = "✓ Done"
 		case failed > 0:
@@ -275,7 +275,7 @@ func (m Model) receiveView() string {
 			available := max(1, availableHeight/3)
 			start := min(r.scroll, max(0, len(r.files)-available))
 			for _, file := range r.files[start:min(len(r.files), start+available)] {
-				name := lipgloss.NewStyle().MaxWidth(m.width - 2).Render(file.Name)
+				name := lipgloss.NewStyle().MaxWidth(m.width - 2).Render(fileIcon(file.Name, false) + " " + file.Name)
 				if file.State == server.Receiving {
 					fraction := 0.0
 					if file.Total > 0 {
