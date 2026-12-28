@@ -177,5 +177,6 @@ func (m Model) publishGraphic() {
 }
 
 func (m Model) helpView() string {
-	return accent.Render("KEYBOARD") + "\n↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\np            Toggle preview\nJ / K        Scroll preview\nu            Available update\n? / Esc      Back\nq            Quit"
+	keys := "↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\np            Toggle preview\nJ / K        Scroll preview\nu            Available update\n? / Esc      Back\nq            Quit"
+	return lipgloss.JoinVertical(lipgloss.Center, accent.Render("KEYBOARD"), lipgloss.JoinVertical(lipgloss.Left, strings.Split(keys, "\n")...))
 }

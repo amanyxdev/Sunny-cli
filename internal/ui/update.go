@@ -81,9 +81,12 @@ func (m Model) updateView() string {
 		hint = dim.Render("[Enter] Quit and reopen Sunny")
 	case m.updater.err != "":
 		heading = lipgloss.NewStyle().Bold(true).Foreground(red).Render("Update failed")
-		body = lipgloss.NewStyle().Width(max(20, min(46, m.width-10))).MaxHeight(5).Render(m.updater.err)
+		body = lipgloss.NewStyle().Width(max(20, min(46, m.width-10))).Align(lipgloss.Center).MaxHeight(5).Render(m.updater.err)
 		hint = dim.Render("[u] Retry   [Esc] Later")
 	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(mauve).Padding(1, 2).Width(min(50, m.width-4)).Align(lipgloss.Center).Render(heading + "\n\n" + body + "\n\n" + hint)
+	box := centeredBlock(min(46, m.width-6), heading+"\n\n"+body+"\n\n"+hint)
+	if m.width >= 60 {
+		box = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(mauve).Padding(1, 2).Width(50).Align(lipgloss.Center).Render(box)
+	}
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }

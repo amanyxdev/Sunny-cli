@@ -20,3 +20,4 @@
 
 - Preview content and browser filenames are sanitized before terminal rendering.
 - Image graphics are cleared when the cursor, view or pane size changes, and on exit.
+- Removed trailing terminal background strips, centered transfer content and QR codes, and kept progress bars and text readable across terminal themes and sizes.

@@ -23,14 +23,13 @@ import (
 )
 
 var (
-	base    = lipgloss.Color("#1e1e2e")
-	text    = lipgloss.Color("#cdd6f4")
-	muted   = lipgloss.Color("#a6adc8")
-	surface = lipgloss.Color("#45475a")
-	mauve   = lipgloss.Color("#cba6f7")
-	blue    = lipgloss.Color("#89b4fa")
-	green   = lipgloss.Color("#a6e3a1")
-	red     = lipgloss.Color("#f38ba8")
+	text    = lipgloss.AdaptiveColor{Dark: "#cdd6f4", Light: "#303446"}
+	muted   = lipgloss.AdaptiveColor{Dark: "#a6adc8", Light: "#51576d"}
+	surface = lipgloss.AdaptiveColor{Dark: "#45475a", Light: "#74798e"}
+	mauve   = lipgloss.AdaptiveColor{Dark: "#cba6f7", Light: "#7044a1"}
+	blue    = lipgloss.AdaptiveColor{Dark: "#89b4fa", Light: "#2458a6"}
+	green   = lipgloss.AdaptiveColor{Dark: "#a6e3a1", Light: "#287c43"}
+	red     = lipgloss.AdaptiveColor{Dark: "#f38ba8", Light: "#b32650"}
 	accent  = lipgloss.NewStyle().Foreground(mauve).Bold(true)
 	dim     = lipgloss.NewStyle().Foreground(muted)
 )
@@ -106,7 +105,11 @@ func NewWithPreview(config preview.Config, backend preview.Backend, output *prev
 	files.DisableQuitKeybindings()
 	files.FilterInput.PromptStyle = accent
 	files.FilterInput.Cursor.Style = accent
-	bar := progress.New(progress.WithGradient("#89b4fa", "#a6e3a1"), progress.WithoutPercentage())
+	bar := progress.New(progress.WithGradient(blue.Dark, green.Dark), progress.WithoutPercentage(), progress.WithColorProfile(lipgloss.ColorProfile()))
+	if !lipgloss.HasDarkBackground() {
+		progress.WithGradient(blue.Light, green.Light)(&bar)
+	}
+	bar.EmptyColor = "#606060"
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	spin.Style = accent
@@ -250,7 +253,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.files.SetSize(max(10, m.leftWidth()-4), max(3, m.height-6))
 		}
-		m.progress.Width = max(10, min(50, m.width-6))
+		m.progress.Width = max(1, min(50, m.width-6))
 		return m, nil
 	case receiveEventMsg:
 		if m.receive == nil || m.receive.session != msg.session {
@@ -523,7 +526,7 @@ func bytes(n int64) string {
 }
 
 func title() string {
-	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFD166")).Render(iconSun + " SUNNY")
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Dark: "#FFD166", Light: "#906000"}).Render(iconSun + " SUNNY")
 }
 
 func (m Model) View() string {
@@ -546,7 +549,7 @@ func (m Model) View() string {
 	} else {
 		content = m.browserView()
 	}
-	return lipgloss.NewStyle().Foreground(text).Background(base).Render(content)
+	return content
 }
 
 func (m Model) browserView() string {
@@ -555,6 +558,9 @@ func (m Model) browserView() string {
 	panelHeight := max(3, m.height-6)
 	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(surface).Padding(0, 1).Height(panelHeight)
 	left := panel.Width(leftWidth - 2).Render(m.files.View())
+	if m.width < 60 {
+		left = lipgloss.NewStyle().Padding(1, 2).Width(leftWidth).Height(panelHeight + 2).Render(m.files.View())
+	}
 	right := ""
 	if m.previewVisible() {
 		right = panel.Width(rightWidth - 2).Render(m.previewView(rightWidth-4, panelHeight))
@@ -592,14 +598,8 @@ func (m Model) transferView() string {
 		if s.Error != "" {
 			body = lipgloss.NewStyle().Foreground(red).Render(s.Error) + "\n" + body
 		}
-		extraLines := 0
-		if m.notice != "" {
-			extraLines++
-		}
-		if s.HistoryError != "" {
-			extraLines++
-		}
-		if lipgloss.Width(m.code) > m.width || lipgloss.Height(body)+extraLines > m.height {
+		extraLines := m.messageHeight(m.notice) + m.messageHeight(s.HistoryError)
+		if lipgloss.Width(m.code) > m.width || lipgloss.Height(centeredBlock(m.width, body))+extraLines > m.height {
 			body = accent.Render(string(s.State)) + "\n\n" + m.transfer.URL + "\n\n" + dim.Render("Enlarge terminal to show QR · Esc cancel · q quit")
 		}
 	case server.Sending:
@@ -613,7 +613,7 @@ func (m Model) transferView() string {
 	case server.Failed:
 		body = lipgloss.NewStyle().Foreground(red).Bold(true).Render("✗  Failed") + "\n\n" + s.Error
 	case server.Cancelled:
-		body = lipgloss.NewStyle().Foreground(lipgloss.Color("#f9e2af")).Bold(true).Render("○  Cancelled") + "\n\n" + s.Error
+		body = lipgloss.NewStyle().Foreground(yellow).Bold(true).Render("○  Cancelled") + "\n\n" + s.Error
 	}
 	if m.notice != "" {
 		body += "\n" + lipgloss.NewStyle().Foreground(yellow).Render(m.notice)
@@ -628,5 +628,5 @@ func (m Model) transferView() string {
 		}
 		body += "\n\n" + accent.Render(check+" Keep selection (space)") + "\n\n" + dim.Render("Enter send more · Esc back · q quit")
 	}
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Align(lipgloss.Center).Render(body))
+	return m.placeCentered(body, lipgloss.Center)
 }
