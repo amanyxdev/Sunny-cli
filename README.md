@@ -8,6 +8,7 @@ Everything is transferred over your local network. All you need on your phone is
 
 ## Features
 
+- Startup dashboard with quick actions, a LAN address and transfer count, and the running version.
 - Interactive terminal file browser with keyboard navigation, mouse support, and search.
 - Send individual files, folders, or multiple selections across directories.
 - Receive photos, videos, and documents directly from your phone.
@@ -50,15 +51,23 @@ sunny --version
 sunny update
 ```
 
-Sunny also checks for new releases when launched. When an update is available, press **u** in the file browser to install it.
+Versioned Sunny releases check for new releases when launched. When a newer release is available, the dashboard shows an **Update** action and announces the version at the bottom. Press **u** to run the update. The file browser also supports the existing update prompt.
 
 ## Quick start
 
 Connect your computer and phone to the same Wi-Fi or local network. Open Sunny in the directory you want to browse.
 
+### Dashboard
+
+Sunny starts on a dashboard with Files, History, Receive and Quit. Update appears when a newer stable release is found. Use the keyboard shortcuts or click a menu row. The last content row displays the version and any available update, with an empty row beneath it when space permits. The info line below the menu shows the LAN IP and total saved transfers.
+
+> Screenshot placeholder — dashboard at 120×40.
+
+To open the file browser immediately, run `sunny --files` or `sunny files`. You can also set `"start_screen": "files"` in the configuration.
+
 ### Send files
 
-1. Highlight a file or folder. Press **Space** to mark multiple items.
+1. Press **f** on the dashboard to open Files. Highlight a file or folder. Press **Space** to mark multiple items.
 2. Press **s** to start sharing.
 3. Scan the displayed QR code with your phone, or open the URL in its browser.
 4. Download the file and watch the transfer progress in Sunny.
@@ -67,7 +76,7 @@ Single files are downloaded in their original format. Folders and multiple selec
 
 ### Receive files
 
-1. Press **r** in the file browser.
+1. Press **r** on the dashboard or in the file browser.
 2. Press **Enter** to use `~/Downloads/ShareCLI/`, or **f** to choose another folder.
 3. Scan the receive QR code with your phone.
 4. Choose files on the mobile upload page and tap **Upload**.
@@ -77,6 +86,21 @@ Received files are saved with unique names if an existing file has the same name
 
 ## Keyboard shortcuts
 
+### Dashboard
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ or j / k | Move the menu selection |
+| Enter / mouse click | Activate a menu item |
+| f | Open Files |
+| h | Open History |
+| r | Open Receive |
+| u | Update when a newer release is available |
+| ? | Dashboard help |
+| q / Ctrl+C | Quit |
+
+Press **Esc** from Files, the History list, or Receive setup to return to the dashboard. Nested filters, details, folder pickers and cancellation confirmations close first.
+
 ### File browser
 
 | Key | Action |
@@ -84,6 +108,7 @@ Received files are saved with unique names if an existing file has the same name
 | ↑ / ↓ or j / k | Navigate files |
 | Enter | Open a folder |
 | Backspace | Go to the parent directory |
+| Esc | Return to the dashboard after closing a filter |
 | / | Filter files |
 | Space | Toggle selection |
 | a / A | Select all in the current directory / clear selection |
@@ -121,21 +146,34 @@ sunny --preview-debug
 sunny --preview=kitty
 ```
 
-You can configure the preview in `~/.config/sunny/config.json` on Linux (or under `$XDG_CONFIG_HOME` when set), and `~/Library/Application Support/sunny/config.json` on macOS.
+## Configuration
+
+You can configure Sunny in `~/.config/sunny/config.json` on Linux (or under `$XDG_CONFIG_HOME` when set), and `~/Library/Application Support/sunny/config.json` on macOS.
 
 ```json
 {
   "preview": "auto",
   "preview_width": 40,
-  "preview_max_image_mb": 25
+  "preview_max_image_mb": 25,
+  "start_screen": "dashboard",
+  "icons": true,
+  "animations": true
 }
 ```
 
 Supported preview modes are `auto`, `kitty`, `iterm`, `sixel`, `halfblock`, and `off`.
 
+| Dashboard setting | Default | Description |
+| --- | --- | --- |
+| `start_screen` | `"dashboard"` | Set to `"files"` to start in the file browser. |
+| `icons` | `true` | Use Nerd Font glyphs in the dashboard. Set to `false` for plain text markers. |
+| `animations` | `true` | Enable the dashboard's brief first-appearance logo shimmer. |
+
+The dashboard shows a warm sun above the large logo at 80 columns and 32 rows or larger. Menu rows have additional spacing at 30 rows or taller. Smaller windows use the compact wordmark or omit the logo as space becomes limited.
+
 ## Transfer history
 
-Sunny stores the latest 200 transfers locally in `~/.local/share/sunny/history.json`. Open history with **Tab** or **h** to view sent and received files, device information, transfer status, size, and speed. You can resend files that are still available or open the folder containing received files.
+Sunny stores the latest 200 transfers locally in `~/.local/share/sunny/history.json`. Open history with **h** on the dashboard or **Tab** / **h** in Files to view sent and received files, device information, transfer status, size, and speed. You can resend files that are still available or open the folder containing received files.
 
 ## Network and privacy
 
@@ -161,11 +199,11 @@ Requires Go 1.24 or later.
 ```sh
 git clone https://github.com/amanyxdev/Sunny-cli.git
 cd Sunny-cli
-go build -o sunny ./cmd/sunny
+make build
 ./sunny
 ```
 
-Install from source with `go install ./cmd/sunny`, or run directly with `go run ./cmd/sunny`.
+You can also build directly with `go build -o sunny ./cmd/sunny`, install with `go install ./cmd/sunny`, or run with `go run ./cmd/sunny`. The Makefile uses `git describe --tags --always --dirty` to inject the version. Other builds use the linker-provided version, the main Go module version when available, or `dev`. The updater requires a stable release version.
 
 Run the tests and static checks during development.
 
@@ -173,6 +211,7 @@ Run the tests and static checks during development.
 go test ./...
 go test -race ./...
 go vet ./...
+CGO_ENABLED=0 go build ./...
 ```
 
 Built with Go, [Bubble Tea](https://github.com/charmbracelet/bubbletea), [Bubbles](https://github.com/charmbracelet/bubbles), [Lip Gloss](https://github.com/charmbracelet/lipgloss), and [go-qrcode](https://github.com/skip2/go-qrcode).

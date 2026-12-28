@@ -62,6 +62,8 @@ type startedMsg struct {
 }
 
 type Model struct {
+	root              screen
+	dashboard         dashboardState
 	path              string
 	files             list.Model
 	progress          progress.Model
@@ -114,6 +116,13 @@ func NewWithPreview(config preview.Config, backend preview.Backend, output *prev
 	spin.Spinner = spinner.Dot
 	spin.Style = accent
 	m := Model{files: files, progress: bar, spinner: spin, width: 80, height: 24, selected: selected}
+	m.dashboard.transfers = -1
+	if config.StartScreen != "files" {
+		m.root = screenDashboard
+		m.dashboard.shown = true
+		m.dashboard.animating = config.Animations
+		m.dashboard.infoRevision = 1
+	}
 	store, historyErr := history.Default()
 	m.history.store = store
 	if historyErr != nil {
@@ -175,7 +184,13 @@ func (m *Model) load(path string) {
 func tick() tea.Cmd {
 	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
-func (m Model) Init() tea.Cmd { return tea.Batch(m.spinner.Tick, tick(), checkRelease()) }
+func (m Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{m.spinner.Tick, tick(), checkRelease()}
+	if m.root == screenDashboard {
+		cmds = append(cmds, m.dashboardInfo(), m.dashboard.animationTick())
+	}
+	return tea.Batch(cmds...)
+}
 
 func start(paths []string, store *history.Store) tea.Cmd {
 	return func() tea.Msg {
@@ -236,8 +251,34 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case releaseCheckedMsg:
+		items := m.dashboardItems()
+		selected := items[m.dashboard.selected].key
 		m.updater.release = msg.release
+		if m.root == screenDashboard {
+			// An available release is announced in the dashboard menu. Keep
+			// the browser's automatic prompt for direct Files launches.
+			m.updater.dismissed = true
+		}
+		items = m.dashboardItems()
+		m.dashboard.selected = min(m.dashboard.selected, len(items)-1)
+		for i, item := range items {
+			if item.key == selected {
+				m.dashboard.selected = i
+				break
+			}
+		}
 		return m, nil
+	case dashboardInfoMsg:
+		if msg.revision == m.dashboard.infoRevision {
+			m.dashboard.ip, m.dashboard.transfers = msg.ip, msg.transfers
+		}
+		return m, nil
+	case dashboardFrameMsg:
+		if m.dashboard.animating {
+			m.dashboard.frame++
+			m.dashboard.animating = m.dashboard.frame < len(logoColors)
+		}
+		return m, m.dashboard.animationTick()
 	case releaseInstalledMsg:
 		m.updater.installing = false
 		if msg.err != nil {
@@ -340,6 +381,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd := m.updateKey(msg.String())
 			return m, cmd
 		}
+		if m.root == screenDashboard {
+			cmd := m.dashboardKey(msg.String())
+			return m, cmd
+		}
 		if m.updateAvailable() && msg.String() == "u" {
 			m.updater.dismissed = false
 			return m, nil
@@ -355,6 +400,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 			cmd := m.receiveKey(msg.String())
+			if m.receive == nil {
+				cmd = tea.Batch(cmd, m.openDashboard())
+			}
 			return m, cmd
 		}
 		if msg.String() == "ctrl+c" || (msg.String() == "q" && m.files.FilterState() != list.Filtering && !m.starting) {
@@ -397,6 +445,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.historyTab {
 			cmd := m.historyKey(msg.String())
+			if msg.String() == "esc" && !m.historyTab {
+				cmd = tea.Batch(cmd, m.openDashboard())
+			}
+			return m, cmd
+		}
+		if msg.String() == "esc" && m.files.FilterState() == list.Unfiltered {
+			cmd := m.openDashboard()
 			return m, cmd
 		}
 		if m.files.FilterState() != list.Filtering {
@@ -415,9 +470,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.beginReceive()
 				return m, nil
 			case "tab", "h":
-				m.historyTab = true
-				m.history.message = ""
-				m.history.refresh()
+				m.openHistory()
 				return m, nil
 			case "?":
 				m.help = !m.help
@@ -455,6 +508,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.updatePopup() {
 			return m, nil
+		}
+		if m.root == screenDashboard {
+			cmd := m.dashboardMouse(msg)
+			return m, cmd
 		}
 		if m.receive != nil {
 			switch msg.Button {
@@ -503,7 +560,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.transfer != nil || m.result != nil || m.starting || m.historyTab || (m.receive != nil && !m.receive.picking) {
+	if m.root == screenDashboard || m.transfer != nil || m.result != nil || m.starting || m.historyTab || (m.receive != nil && !m.receive.picking) {
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -530,26 +587,29 @@ func title() string {
 }
 
 func (m Model) View() string {
+	current := m.currentScreen()
+	if current == screenDashboard || (current == screenHelp && m.root == screenDashboard) {
+		return m.dashboardView()
+	}
 	if m.width < 50 || m.height < 15 {
 		return "Resize the terminal to use Sunny.\nq quit"
 	}
-	var content string
-	if m.updatePopup() {
-		content = m.updateView()
-	} else if m.receive != nil {
-		content = m.receiveView()
-	} else if m.starting {
-		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.spinner.View()+" Preparing transfer...")
-	} else if m.transfer != nil || m.result != nil {
-		content = m.transferView()
-	} else if m.historyTab {
-		content = m.historyView()
-	} else if m.help {
-		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.helpView())
-	} else {
-		content = m.browserView()
+	switch current {
+	case screenUpdate:
+		return m.updateView()
+	case screenReceive:
+		return m.receiveView()
+	case screenPreparing:
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.spinner.View()+" Preparing transfer...")
+	case screenTransfer:
+		return m.transferView()
+	case screenHistory:
+		return m.historyView()
+	case screenHelp:
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, m.helpView())
+	default:
+		return m.browserView()
 	}
-	return content
 }
 
 func (m Model) browserView() string {

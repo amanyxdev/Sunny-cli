@@ -22,6 +22,7 @@ func main() {
 }
 
 func run() error {
+	args := os.Args[1:]
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "--version", "-v", "version":
@@ -54,7 +55,7 @@ func run() error {
 			fmt.Println("Sunny updated to " + release.Version + ".")
 			return nil
 		case "--help", "-h", "help":
-			fmt.Println("Usage: sunny [--version | update | --help]\nRun sunny without arguments to open the file browser.\nOptions: --preview=auto|kitty|iterm|sixel|halfblock|off, --no-preview, --preview-debug")
+			fmt.Println("Usage: sunny [files | --version | update | --help]\nRun sunny without arguments to open the dashboard.\nOptions: --files, --preview=auto|kitty|iterm|sixel|halfblock|off, --no-preview, --preview-debug")
 			return nil
 		default:
 			// Browser options are parsed below.
@@ -64,24 +65,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	flags := flag.NewFlagSet("sunny", flag.ContinueOnError)
-	flags.StringVar(&config.Mode, "preview", config.Mode, "preview backend")
-	noPreview := flags.Bool("no-preview", false, "hide preview pane")
-	debug := flags.Bool("preview-debug", false, "print detected preview backend")
-	if err = flags.Parse(os.Args[1:]); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("unknown command %q; run sunny --help", flags.Arg(0))
-	}
-	if *noPreview {
-		config.Mode = "off"
-	}
-	if err = config.Validate(); err != nil {
+	config, debug, err := parseStartupOptions(config, args)
+	if err != nil {
 		return err
 	}
 	backend := preview.Detect(config.Mode, os.Getenv, preview.Query)
-	if *debug {
+	if debug {
 		fmt.Printf("Preview: %s (supported: %t)\n", backend.Name(), backend.Supported())
 		return nil
 	}
@@ -95,4 +84,29 @@ func run() error {
 	defer output.Finish()
 	_, err = tea.NewProgram(ui.NewWithPreview(config, backend, output), tea.WithOutput(output), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	return err
+}
+
+func parseStartupOptions(config preview.Config, args []string) (preview.Config, bool, error) {
+	startFiles := len(args) > 0 && args[0] == "files"
+	if startFiles {
+		args = args[1:]
+	}
+	flags := flag.NewFlagSet("sunny", flag.ContinueOnError)
+	flags.StringVar(&config.Mode, "preview", config.Mode, "preview backend")
+	files := flags.Bool("files", false, "open the file browser directly")
+	noPreview := flags.Bool("no-preview", false, "hide preview pane")
+	debug := flags.Bool("preview-debug", false, "print detected preview backend")
+	if err := flags.Parse(args); err != nil {
+		return config, false, err
+	}
+	if flags.NArg() != 0 {
+		return config, false, fmt.Errorf("unknown command %q; run sunny --help", flags.Arg(0))
+	}
+	if *noPreview {
+		config.Mode = "off"
+	}
+	if startFiles || *files {
+		config.StartScreen = "files"
+	}
+	return config, *debug, config.Validate()
 }

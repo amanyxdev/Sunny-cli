@@ -24,6 +24,8 @@ const (
 	iconSend     = "\uf062" // nf-fa-arrow_up
 	iconReceive  = "\uf063" // nf-fa-arrow_down
 	iconHistory  = "\uf1da" // nf-fa-history
+	iconUpdate   = "\uf021" // nf-fa-refresh
+	iconQuit     = "\uf011" // nf-fa-power_off
 )
 
 // fileIcon chooses a Nerd Font glyph from the file extension (or directory type).

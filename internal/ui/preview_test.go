@@ -18,7 +18,9 @@ func TestPreviewNavigation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := NewWithPreview(preview.Defaults(), preview.Protocol{Mode: "kitty"}, nil)
+	config := preview.Defaults()
+	config.StartScreen = "files"
+	m := NewWithPreview(config, preview.Protocol{Mode: "kitty"}, nil)
 	m.load(folder)
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m = updated.(Model)
@@ -55,5 +57,9 @@ func TestPreviewNavigation(t *testing.T) {
 	m = updated.(Model)
 	if !m.previewVisible() {
 		t.Fatal("preview did not return")
+	}
+	m = key(m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.currentScreen() != screenDashboard || m.preview.key != (preview.Key{}) || m.preview.result.Graphic != "" || m.preview.loading {
+		t.Fatal("returning to dashboard did not invalidate the preview")
 	}
 }

@@ -37,10 +37,16 @@ func installRelease(release update.Release) tea.Cmd {
 }
 
 func (m Model) updateAvailable() bool {
+	if m.root == screenDashboard {
+		return m.updater.release != nil
+	}
 	return m.updater.release != nil && m.receive == nil && m.transfer == nil && m.result == nil && !m.starting && !m.historyTab && m.files.FilterState() != list.Filtering
 }
 
 func (m Model) updatePopup() bool {
+	if m.root == screenDashboard && !m.dashboard.updateOpen {
+		return false
+	}
 	return m.updateAvailable() && !m.updater.dismissed
 }
 
@@ -61,6 +67,7 @@ func (m *Model) updateKey(key string) tea.Cmd {
 		return installRelease(*m.updater.release)
 	case "esc":
 		m.updater.dismissed = true
+		m.dashboard.updateOpen = false
 	case "q", "ctrl+c":
 		return tea.Quit
 	}
