@@ -12,7 +12,7 @@ import (
 	"sunny/internal/history"
 )
 
-var yellow = lipgloss.Color("#f9e2af")
+var yellow = lipgloss.AdaptiveColor{Dark: "#f9e2af", Light: "#906000"}
 
 type historyState struct {
 	store     *history.Store
@@ -221,7 +221,7 @@ func (m Model) historyRow(entry history.Entry, selected bool, now time.Time) []s
 	style := lipgloss.NewStyle().Width(width).MaxWidth(width)
 	cursor := " "
 	if selected {
-		style = style.Background(surface).Foreground(text).Bold(true)
+		style = style.Foreground(mauve).Bold(true)
 		cursor = "›"
 	}
 	device := deviceIcon(entry.DeviceType) + " " + entry.DeviceType
@@ -331,7 +331,7 @@ func (m Model) historyView() string {
 	switch {
 	case h.confirm:
 		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center,
-			accent.Render("Clear all transfer history?")+"\n\n"+dim.Render("y confirm  ·  n / Esc cancel"))
+			centeredBlock(m.width-4, accent.Render("Clear all transfer history?")+"\n\n"+dim.Render("y confirm  ·  n / Esc cancel")))
 		footer = " y confirm  n/Esc cancel"
 	case h.detail:
 		lines := m.detailLines()
@@ -339,17 +339,23 @@ func (m Model) historyView() string {
 		body = strings.Join(lines[start:min(len(lines), start+panelHeight)], "\n")
 		footer = " ↑↓ scroll  Enter/Esc back  r resend  o folder  f filter  d del  h browser"
 	case len(h.entries) == 0 && h.direction != "":
-		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center, accent.Render("No "+string(h.direction)+" transfers")+"\n\n"+dim.Render("f change direction filter"))
+		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center, centeredBlock(m.width-4, accent.Render("No "+string(h.direction)+" transfers")+"\n\n"+dim.Render("f change direction filter")))
 	case len(h.entries) == 0:
 		body = lipgloss.Place(m.width-4, panelHeight, lipgloss.Center, lipgloss.Center,
-			accent.Render("No transfers yet")+"\n\n"+dim.Render("Send or receive files to see them here."))
+			centeredBlock(m.width-4, accent.Render("No transfers yet")+"\n\n"+dim.Render("Send or receive files to see them here.")))
 	default:
 		body = strings.Join(m.historyLines(), "\n")
 	}
 	if h.message != "" {
 		status = " " + h.message
 	}
-	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(surface).Padding(0, 1).Width(m.width - 2).Height(panelHeight).Render(body)
+	panelStyle := lipgloss.NewStyle().Padding(0, 1).Width(m.width - 2).Height(panelHeight)
+	if m.width >= 60 {
+		panelStyle = panelStyle.Border(lipgloss.RoundedBorder()).BorderForeground(surface)
+	} else {
+		panelStyle = panelStyle.Padding(1, 2).Width(m.width).Height(panelHeight + 2)
+	}
+	panel := panelStyle.Render(body)
 	bar := lipgloss.NewStyle().MaxWidth(m.width)
 	return m.tabs() + "\n" + dim.Render("  TRANSFER HISTORY") + "\n" + panel + "\n" + bar.Render(dim.Render(status)) + "\n" + bar.Render(dim.Render(footer))
 }

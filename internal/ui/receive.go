@@ -206,7 +206,7 @@ func (m Model) receiveView() string {
 		body = accent.Render("Stop receiving files?") + "\n\n" + dim.Render("Incomplete uploads will be removed.") + "\n\n" + dim.Render("y confirm · n / Esc continue")
 	} else if r.showQR && !r.ended {
 		body = accent.Render("Scan to receive files · "+r.countdown()) + "\n" + r.url + "\n" + r.code + "\n" + dim.Render("v progress · Esc stop · q quit")
-		if lipgloss.Height(body) > m.height || lipgloss.Width(r.code) > m.width {
+		if lipgloss.Width(r.code) > m.width || lipgloss.Height(centeredBlock(m.width, body))+m.messageHeight(r.message) > m.height {
 			body = accent.Render("Scan to receive files · "+r.countdown()) + "\n" + r.url + "\n" + dim.Render("Enlarge terminal to show QR · v progress")
 		}
 	} else {
@@ -252,15 +252,13 @@ func (m Model) receiveView() string {
 			footer = "\n" + dim.Render("Enter start new session · Esc back · o folder · q quit")
 		}
 		qrBody := body + "\n" + r.code
-		qrHeight := lipgloss.Height(qrBody + footer)
+		qrHeight := lipgloss.Height(centeredBlock(m.width, qrBody+footer))
 		if len(r.files) == 0 && qrHeight > m.height {
 			// The folder was confirmed on the previous screen. Keep the QR visible in a standard terminal.
 			qrBody = stateStyle.Render(state) + "\n" + r.url + "\n" + r.code
-			qrHeight = lipgloss.Height(qrBody + footer)
+			qrHeight = lipgloss.Height(centeredBlock(m.width, qrBody+footer))
 		}
-		if r.message != "" {
-			qrHeight++
-		}
+		qrHeight += m.messageHeight(r.message)
 		if !r.ended && len(r.files) == 0 && lipgloss.Width(r.code) <= m.width && qrHeight <= m.height {
 			body = qrBody
 		} else if !r.ended && len(r.files) == 0 {
@@ -269,10 +267,8 @@ func (m Model) receiveView() string {
 		if len(r.files) > 0 {
 			// Reserve the same number of rows for every file so completion
 			// cannot move the header or the next upload's progress.
-			availableHeight := m.height - lipgloss.Height(body+footer) - 1
-			if r.message != "" {
-				availableHeight--
-			}
+			availableHeight := m.height - lipgloss.Height(centeredBlock(m.width, body+footer)) - 1
+			availableHeight -= m.messageHeight(r.message)
 			available := max(1, availableHeight/3)
 			start := min(r.scroll, max(0, len(r.files)-available))
 			for _, file := range r.files[start:min(len(r.files), start+available)] {
@@ -310,7 +306,7 @@ func (m Model) receiveView() string {
 	if r.session != nil && !r.confirm && !r.showQR && len(r.files) > 0 {
 		vertical = lipgloss.Top
 	}
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, vertical, lipgloss.NewStyle().Width(m.width).MaxHeight(m.height).Align(lipgloss.Center).Render(strings.TrimSpace(body)))
+	return m.placeCentered(strings.TrimSpace(body), vertical)
 }
 
 func (r receiveState) countdown() string {
