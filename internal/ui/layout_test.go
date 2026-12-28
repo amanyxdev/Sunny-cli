@@ -28,7 +28,7 @@ func TestTransferLayout(t *testing.T) {
 		lipgloss.SetColorProfile(profile)
 		for _, dark := range []bool{true, false} {
 			lipgloss.SetHasDarkBackground(dark)
-			m := New()
+			m := newFilesModel()
 			const url = "http://192.168.1.10:8080/abc"
 			code, err := qr.Render(url)
 			if err != nil {
@@ -193,7 +193,7 @@ func TestOtherViewsUseTerminalBackground(t *testing.T) {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	for _, width := range []int{55, 80, 120} {
-		m := New()
+		m := newFilesModel()
 		updated, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		m = updated.(Model)
 		check := func(name string) {

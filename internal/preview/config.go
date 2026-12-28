@@ -8,12 +8,20 @@ import (
 )
 
 type Config struct {
-	Mode       string `json:"preview"`
-	Width      int    `json:"preview_width"`
-	MaxImageMB int64  `json:"preview_max_image_mb"`
+	Mode        string `json:"preview"`
+	Width       int    `json:"preview_width"`
+	MaxImageMB  int64  `json:"preview_max_image_mb"`
+	StartScreen string `json:"start_screen"`
+	Icons       bool   `json:"icons"`
+	Animations  bool   `json:"animations"`
 }
 
-func Defaults() Config { return Config{Mode: "auto", Width: 40, MaxImageMB: 25} }
+func Defaults() Config {
+	return Config{
+		Mode: "auto", Width: 40, MaxImageMB: 25,
+		StartScreen: "dashboard", Icons: true, Animations: true,
+	}
+}
 func ReadConfig() (Config, error) {
 	c := Defaults()
 	root, err := os.UserConfigDir()
@@ -34,6 +42,9 @@ func ReadConfig() (Config, error) {
 	return c, c.Validate()
 }
 func (c Config) Validate() error {
+	if c.StartScreen != "dashboard" && c.StartScreen != "files" {
+		return fmt.Errorf("invalid start_screen %q (expected dashboard or files)", c.StartScreen)
+	}
 	switch c.Mode {
 	case "auto", "kitty", "iterm", "sixel", "halfblock", "off":
 	default:

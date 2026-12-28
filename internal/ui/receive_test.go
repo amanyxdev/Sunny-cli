@@ -18,7 +18,7 @@ import (
 
 func TestReceiveFolderAndHistory(t *testing.T) {
 	folder := t.TempDir()
-	m := New()
+	m := newFilesModel()
 	m.load(folder)
 	m = key(m, runes("r"))
 	if m.receive == nil || !strings.Contains(m.View(), "ShareCLI") {
@@ -60,7 +60,7 @@ func TestReceiveLiveFlow(t *testing.T) {
 		t.Skip("set SHARECLI_LIVE_TEST=1 to test local listeners")
 	}
 	folder := t.TempDir()
-	m := New()
+	m := newFilesModel()
 	m.history.store = history.Open(filepath.Join(t.TempDir(), "history.json"))
 	m = key(m, runes("r"))
 	m.receive.folder = folder
@@ -180,7 +180,7 @@ func TestReceiveLiveFlow(t *testing.T) {
 }
 
 func TestSendMultipleUsesZIP(t *testing.T) {
-	m := New()
+	m := newFilesModel()
 	folder := t.TempDir()
 	for _, name := range []string{"a.jpg", "b.jpg"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(name), 0600); err != nil {

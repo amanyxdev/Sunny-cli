@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Startup dashboard with a responsive gradient logo, keyboard and mouse shortcuts, LAN and transfer summary, and pinned release version.
+- Dashboard startup, icon and animation settings, plus `--files` and `files` shortcuts to open the browser directly.
+
+### Changed
+
+- Version resolution prefers a linker-injected version, then valid Go module metadata, with `dev` as the fallback. The Makefile and GoReleaser use the same version variable as the release workflow.
+- Esc returns from the Files, History and Receive screens to the dashboard after closing any nested views or confirmations.
+- Polished dashboard spacing and version contrast, added a warm gradient sun above the large logo, and reserved a blank bottom row.
+
 ## 0.4.0
 
 ### Added

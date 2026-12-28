@@ -40,7 +40,7 @@ func (m Model) leftWidth() int {
 	return m.width
 }
 func (m Model) browserActive() bool {
-	return !m.help && !m.historyTab && m.receive == nil && !m.starting && m.transfer == nil && m.result == nil && !m.updatePopup()
+	return m.currentScreen() == screenFiles
 }
 
 type previewDebounceMsg struct{ generation uint64 }
@@ -177,6 +177,6 @@ func (m Model) publishGraphic() {
 }
 
 func (m Model) helpView() string {
-	keys := "↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\np            Toggle preview\nJ / K        Scroll preview\nu            Available update\n? / Esc      Back\nq            Quit"
+	keys := "↑/↓ or j/k   Move\nEnter        Open folder\nBackspace    Parent folder\n/            Filter\nSpace        Toggle selection\na / A        Select all / clear\nTab / h      History\ns            Send selection\nr            Receive files\np            Toggle preview\nJ / K        Scroll preview\nu            Available update\n? / Esc      Back (Esc in Files: Dashboard)\nq            Quit"
 	return lipgloss.JoinVertical(lipgloss.Center, accent.Render("KEYBOARD"), lipgloss.JoinVertical(lipgloss.Left, strings.Split(keys, "\n")...))
 }

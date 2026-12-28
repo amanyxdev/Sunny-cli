@@ -9,9 +9,16 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"sunny/internal/history"
+	"sunny/internal/preview"
 	"sunny/internal/server"
 	"sunny/internal/update"
 )
+
+func newFilesModel() Model {
+	config := preview.Defaults()
+	config.StartScreen = "files"
+	return NewWithPreview(config, preview.Halfblock{TrueColor: true}, nil)
+}
 
 func key(m Model, message tea.KeyMsg) Model {
 	updated, _ := m.Update(message)
@@ -29,7 +36,7 @@ func TestFileIconsAndFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := New()
+	m := newFilesModel()
 	m.load(folder)
 	view := m.files.View()
 	for _, title := range []string{"\uf07b photos.jpg/", "\uf1c5 café.JPG", "\uf1c9 main.go", "\uf15b unknown"} {
@@ -63,7 +70,7 @@ func TestSelectionAndReturnFlow(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(folder, ".hidden-folder"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	m := New()
+	m := newFilesModel()
 	m.load(folder)
 	if len(m.files.Items()) != 2 {
 		t.Fatal("hidden entries were included in the file list")
@@ -100,7 +107,7 @@ func TestHistoryNavigation(t *testing.T) {
 	if err := store.Save(entry); err != nil {
 		t.Fatal(err)
 	}
-	m := New()
+	m := newFilesModel()
 	m.history.store = store
 	m = key(m, runes("h"))
 	if !m.historyTab || !strings.Contains(m.View(), "Android") || !strings.Contains(m.View(), "Today") {
@@ -135,7 +142,7 @@ func TestHistoryNavigation(t *testing.T) {
 }
 
 func TestUpdateWaitsForTransferAndCanBeDismissed(t *testing.T) {
-	m := New()
+	m := newFilesModel()
 	m.result = &server.Snapshot{State: server.Done}
 	updated, _ := m.Update(releaseCheckedMsg{release: &update.Release{Version: "v0.4.0"}})
 	m = updated.(Model)

@@ -13,19 +13,41 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Version is set by the release build's linker flags.
-var Version = "v0.4.0"
+// Version is injected by the linker or resolved from the module at startup.
+var Version = ""
 
 const repository = "https://github.com/amanyxdev/Sunny-cli"
 const latestAPI = "https://api.github.com/repos/amanyxdev/Sunny-cli/releases/latest"
 const maxBinarySize = 100 << 20
 
 var stableVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var moduleVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+func init() {
+	Version = resolveVersion(Version, debug.ReadBuildInfo)
+}
+
+func resolveVersion(injected string, readBuildInfo func() (*debug.BuildInfo, bool)) string {
+	version := injected
+	if version == "" {
+		info, ok := readBuildInfo()
+		if !ok || info == nil || !moduleVersion.MatchString(info.Main.Version) {
+			return "dev"
+		}
+		version = info.Main.Version
+	}
+	// GoReleaser and version strings may omit the prefix on clean tags.
+	if stableVersion.MatchString("v" + version) {
+		return "v" + version
+	}
+	return version
+}
 
 // IsRelease reports whether the running binary has a stable release version.
 func IsRelease() bool { return stableVersion.MatchString(Version) }
