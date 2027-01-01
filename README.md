@@ -6,6 +6,8 @@ Sunny is a lightweight terminal file-sharing app written in Go. Browse your file
 
 Everything is transferred over your local network. All you need on your phone is a web browser.
 
+![Sunny CLI dashboard](assets/sunny-img.png)
+
 ## Features
 
 - Startup dashboard with quick actions, a LAN address and transfer count, and the running version.
@@ -60,8 +62,6 @@ Connect your computer and phone to the same Wi-Fi or local network. Open Sunny i
 ### Dashboard
 
 Sunny starts on a dashboard with Files, History, Receive and Quit. Update appears when a newer stable release is found. Use the keyboard shortcuts or click a menu row. The last content row displays the version and any available update, with an empty row beneath it when space permits. The info line below the menu shows the LAN IP and total saved transfers.
-
-> Screenshot placeholder — dashboard at 120×40.
 
 To open the file browser immediately, run `sunny --files` or `sunny files`. You can also set `"start_screen": "files"` in the configuration.
 
